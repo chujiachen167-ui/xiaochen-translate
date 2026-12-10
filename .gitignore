@@ -1,0 +1,7 @@
+test/.profile/
+test/.profile-*/
+test/*.log
+test/shots/
+dist/
+node_modules/
+.DS_Store

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="shared/theme.css" />
+    <link rel="stylesheet" href="shared/ui.css" />
+    <link rel="stylesheet" href="popup.css" />
+    <title>超好用的翻译插件</title>
+  </head>
+  <body>
+    <div class="app">
+      <header class="head">
+        <div class="brand">
+          <span class="mark">译</span>
+          <h1>超好用的翻译插件<span class="maker">·小辰制作</span></h1>
+        </div>
+        <button id="btnSettings" class="icon-btn" title="设置">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7">
+            <circle cx="12" cy="12" r="3.2" />
+            <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6 1.7 1.7 0 0 0 10 3.05V3a2 2 0 1 1 4 0v.1A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.26.6.85 1 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+          </svg>
+        </button>
+      </header>
+
+      <div id="mainAction">
+      <button id="btnPage" class="primary" disabled>
+        <span id="btnPageLabel">翻译此页面</span>
+        <kbd data-command="toggle-page" hidden></kbd>
+      </button>
+
+      </div>
+
+      <section class="card" data-tilt>
+        <div class="row">
+          <label class="row-label" for="selLang">目标语言</label>
+          <select id="selLang" class="select"></select>
+        </div>
+        <div class="row">
+          <span class="row-label">翻译通道</span>
+          <button id="btnProvider" class="row-action">
+            <span id="providerLabel">Microsoft 翻译</span>
+            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg>
+          </button>
+        </div>
+        <div class="row">
+          <span class="row-label">自动翻译此站</span>
+          <label class="switch">
+            <input type="checkbox" id="chkAutoSite" />
+            <span class="track"><span class="thumb"></span></span>
+          </label>
+        </div>
+      </section>
+
+      <section class="card" data-tilt id="ytCard" hidden>
+        <div class="row">
+          <span id="secondaryLabel" class="row-label">YouTube 双语字幕</span>
+          <button type="button" id="btnSubtitle" class="row-action"><span id="subtitleLabel">开启双语字幕</span><kbd data-command="toggle-subtitle" hidden></kbd></button>
+        </div>
+        <small id="ytDelivery" hidden></small>
+      </section>
+
+      <p id="selectionHint" class="selection-hint" hidden>
+        <span class="hint-hand" aria-hidden="true">👉</span>
+        <span class="hint-copy">选中原文，点<strong>「译选文」</strong></span>
+      </p>
+      <p id="status" class="status" role="status"></p>
+
+      <footer class="foot">
+        <span id="cacheInfo">缓存 —</span>
+        <button id="btnClear" class="link">清除缓存</button>
+      </footer>
+    </div>
+    <script src="shared/defaults.js"></script>
+    <script src="shared/tilt.js"></script>
+    <script src="shared/cselect.js"></script>
+    <script src="shared/shortcuts.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>

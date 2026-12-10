@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Why We Sleep — The New Science of Sleep and Dreams</title>
+    <style>
+      :root { color-scheme: light; }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: #fbfbfd;
+        color: #16181d;
+        font-family: "Iowan Old Style", "Palatino Linotype", Georgia, "Songti SC", serif;
+        line-height: 1.7;
+      }
+      .nav {
+        display: flex;
+        gap: 18px;
+        align-items: center;
+        padding: 14px 28px;
+        border-bottom: 1px solid #e6e7ec;
+        font-family: -apple-system, "Segoe UI", "PingFang SC", sans-serif;
+        font-size: 13px;
+        background: #fff;
+      }
+      .nav a { color: #4a5160; text-decoration: none; }
+      .nav .brand { font-weight: 700; color: #16181d; margin-right: auto; letter-spacing: .2px; }
+      main { max-width: 720px; margin: 0 auto; padding: 44px 24px 90px; }
+      h1 { font-size: 40px; line-height: 1.18; margin: 0 0 14px; letter-spacing: -0.6px; }
+      .lede { font-size: 19px; color: #3c4250; margin: 0 0 30px; }
+      h2 { font-size: 24px; margin: 38px 0 12px; letter-spacing: -0.2px; }
+      p { margin: 0 0 18px; font-size: 17.5px; }
+      a { color: #1d5bd8; text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+      blockquote {
+        margin: 26px 0;
+        padding: 4px 0 4px 20px;
+        border-left: 3px solid #d7dbe4;
+        color: #3c4250;
+        font-style: italic;
+      }
+      ul { padding-left: 22px; margin: 0 0 20px; }
+      li { margin-bottom: 8px; font-size: 17px; }
+      table { width: 100%; border-collapse: collapse; margin: 22px 0; font-family: -apple-system, "Segoe UI", sans-serif; font-size: 14px; }
+      th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #e6e7ec; }
+      th { color: #5c6472; font-weight: 600; font-size: 12.5px; text-transform: uppercase; letter-spacing: .06em; }
+      pre {
+        background: #101318;
+        color: #d7dce7;
+        padding: 16px 18px;
+        border-radius: 10px;
+        overflow: auto;
+        font-size: 13px;
+        font-family: "SF Mono", Consolas, monospace;
+      }
+      figure { margin: 28px 0; }
+      figcaption { font-size: 13px; color: #6b7280; margin-top: 8px; font-family: -apple-system, "Segoe UI", sans-serif; }
+      .chart { height: 120px; border-radius: 10px; background: linear-gradient(180deg, #eef2fb, #f8f9fd); border: 1px solid #e6e7ec; }
+      .toolbar { display: flex; gap: 10px; margin: 26px 0; }
+      button {
+        font: inherit;
+        font-family: -apple-system, "Segoe UI", sans-serif;
+        font-size: 13px;
+        padding: 8px 16px;
+        border-radius: 8px;
+        border: 1px solid #d7dbe4;
+        background: #fff;
+        cursor: pointer;
+      }
+      button.primary { background: #1d5bd8; border-color: #1d5bd8; color: #fff; }
+      .late { margin-top: 28px; }
+      .late p { font-size: 17px; }
+    </style>
+  </head>
+  <body>
+    <nav class="nav">
+      <span class="brand">The Long Read</span>
+      <a href="#">Science</a>
+      <a href="#">Health</a>
+      <a href="#">Archive</a>
+    </nav>
+
+    <main>
+      <h1>Why We Sleep: The New Science of Sleep and Dreams</h1>
+      <p class="lede">
+        For generations, sleep was treated as wasted time — a switch the body flipped at night so
+        the mind could rest. Modern research tells a very different story.
+      </p>
+
+      <h2>The cost of sleeping less</h2>
+      <p>
+        Adults who routinely sleep fewer than six hours a night show measurable deficits in
+        attention, working memory and emotional regulation. A
+        <a href="#">landmark study of more than ten thousand nurses</a> found that chronic short
+        sleep was associated with a meaningfully higher risk of hypertension and weight gain.
+      </p>
+      <p>
+        The effect is not limited to how people feel the next morning. Sleep debt accumulates
+        quietly, and most people adapt to it without noticing that their performance has declined.
+      </p>
+
+      <ul>
+        <li>Memory consolidation happens mostly during deep, slow-wave sleep.</li>
+        <li>Dream sleep appears to help regulate emotion and creative association.</li>
+        <li>Even a single night of restricted sleep can raise next-day anxiety.</li>
+      </ul>
+
+      <blockquote>
+        “Sleep is the single most effective thing we can do to reset our brain and body health
+        each day.”
+      </blockquote>
+
+      <h2>What the data actually shows</h2>
+      <table>
+        <thead>
+          <tr><th>Sleep duration</th><th>Reported focus</th><th>Error rate</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>8 hours or more</td><td>High</td><td>Low</td></tr>
+          <tr><td>6 to 7 hours</td><td>Moderate</td><td>Moderate</td></tr>
+          <tr><td>Under 6 hours</td><td>Low</td><td>Elevated</td></tr>
+        </tbody>
+      </table>
+
+      <p>
+        Researchers typically measure this with a simple instrument: a small device that records
+        wrist movement, paired with a nightly diary. In code, the pipeline looks roughly like this:
+      </p>
+      <pre><code>const sessions = loadNights(user.id);
+const score = sessions
+  .filter((s) =&gt; s.duration &gt; 0)
+  .map((s) =&gt; efficiency(s))
+  .reduce((a, b) =&gt; a + b, 0) / sessions.length;</code></pre>
+
+      <figure>
+        <div class="chart"></div>
+        <figcaption>Figure 1. Reported focus across three sleep-duration groups.</figcaption>
+      </figure>
+
+      <div class="toolbar">
+        <button class="primary">Subscribe to the newsletter</button>
+        <button>Save for later</button>
+      </div>
+
+      <div class="late" id="late"></div>
+    </main>
+
+    <script>
+      // 模拟动态加载的正文（用于验证 MutationObserver 增量翻译）
+      setTimeout(() => {
+        const box = document.getElementById('late');
+        box.innerHTML =
+          '<h2>Loading more notes</h2>' +
+          '<p>This paragraph was injected two seconds after the page loaded, and a good translator ' +
+          'should notice it and translate it without any manual refresh.</p>';
+      }, 2000);
+    </script>
+  </body>
+</html>

@@ -1,0 +1,128 @@
+/* 设计令牌：纸感底色 + 弥散背景 + 新拟态容器 + 玻璃控件。
+   只定义变量与三个材质类，不含任何元素选择器，可安全注入任意网页。 */
+:root {
+  /* 底色 */
+  --imt-paper: #f2f0e8;
+  --imt-paper-2: #f7f5ee;
+  --imt-paper-3: #fffdf7;
+
+  /* 墨色 */
+  --imt-ink: #14130f;
+  --imt-ink-2: #3b382f;
+  --imt-muted: #6f6a5e;
+  --imt-line: rgba(20, 19, 15, 0.1);
+
+  /* 强调色 */
+  --imt-lemon: #f2e45a;
+  --imt-lilac: #cdbaf7;
+  --imt-mint: #c8e3b0;
+  --imt-coral: #f65b3c;
+  --imt-violet: #a46bf2;
+
+  /* 圆角 */
+  --imt-r-lg: 28px;
+  --imt-r-md: 18px;
+  --imt-r-sm: 12px;
+  --imt-r-pill: 999px;
+
+  /* 新拟态：同色系、双向阴影 + 顶部内高光 */
+  --imt-nm-out: -6px -6px 16px rgba(255, 255, 255, 0.95), 10px 12px 26px rgba(93, 80, 60, 0.18);
+  --imt-nm-out-sm: -3px -3px 8px rgba(255, 255, 255, 0.9), 4px 6px 14px rgba(93, 80, 60, 0.15);
+  --imt-nm-in: inset 3px 3px 8px rgba(93, 80, 60, 0.15), inset -3px -3px 8px rgba(255, 255, 255, 0.95);
+  --imt-nm-in-sm: inset 2px 2px 5px rgba(93, 80, 60, 0.13), inset -2px -2px 5px rgba(255, 255, 255, 0.92);
+
+  /* 玻璃：半透明 + 模糊 + 斜向高光 + 亮边 */
+  --imt-glass: linear-gradient(140deg, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.26));
+  --imt-glass-strong: rgba(255, 255, 255, 0.7);
+  --imt-glass-brd: rgba(255, 255, 255, 0.8);
+  --imt-glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 6px 18px rgba(93, 80, 60, 0.1);
+  --imt-blur: blur(16px) saturate(1.4);
+
+  /* 深色玻璃：页面内浮层、字幕 */
+  --imt-glass-dark: rgba(20, 19, 15, 0.6);
+  --imt-glass-dark-brd: rgba(255, 255, 255, 0.16);
+
+  /* 字体：拉丁走 Comic Sans，中文走幼圆，整体更圆更"童趣" */
+  --imt-font: "Comic Sans MS", "YouYuan", "幼圆", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --imt-display: "Comic Sans MS", "YouYuan", "幼圆", "Microsoft YaHei UI", sans-serif;
+  --imt-mono: "Comic Sans MS", "YouYuan", "幼圆", Consolas, monospace;
+
+  /* 动效 */
+  --imt-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --imt-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.imt-mesh {
+  background-color: var(--imt-paper);
+  background-image:
+    radial-gradient(58% 50% at 88% -6%, rgba(242, 228, 90, 0.6), transparent 70%),
+    radial-gradient(50% 44% at -8% 104%, rgba(205, 186, 247, 0.6), transparent 70%),
+    radial-gradient(44% 38% at 106% 86%, rgba(200, 227, 176, 0.55), transparent 70%);
+  background-attachment: fixed;
+}
+
+.imt-nm {
+  background: var(--imt-paper-2);
+  border-radius: var(--imt-r-lg);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  box-shadow: var(--imt-nm-out);
+}
+
+.imt-glass {
+  background: var(--imt-glass);
+  backdrop-filter: var(--imt-blur);
+  -webkit-backdrop-filter: var(--imt-blur);
+  border: 1px solid var(--imt-glass-brd);
+  box-shadow: var(--imt-glass-shadow);
+}
+
+/* 3D 倾斜 + 跟随高光：鼠标位置映射成 1~3 度旋转，高光用一个会平移的小圆点实现 */
+[data-tilt] {
+  position: relative;
+  transition: transform 0.45s var(--imt-ease);
+}
+
+@media (hover: hover) {
+  [data-tilt]:hover {
+    transform: perspective(1000px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg));
+  }
+}
+
+/* 高光是独立元素 + transform 位移，避免每帧重绘整块渐变 */
+.tilt-glow {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.35s var(--imt-ease);
+  z-index: 0;
+}
+
+.tilt-glow::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 340px;
+  height: 340px;
+  border-radius: 50%;
+  background: radial-gradient(circle closest-side, rgba(255, 255, 255, 0.3), transparent);
+  transform: translate3d(calc(var(--mx, 0px) - 170px), calc(var(--my, 0px) - 170px), 0);
+  will-change: transform;
+}
+
+[data-tilt]:hover .tilt-glow {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-tilt],
+  [data-tilt]:hover {
+    transform: none !important;
+  }
+  .tilt-glow {
+    display: none;
+  }
+}

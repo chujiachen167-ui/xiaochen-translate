@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>超好用的翻译插件 · 设置</title>
+    <link rel="stylesheet" href="shared/theme.css" />
+    <link rel="stylesheet" href="shared/ui.css" />
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="top">
+        <div class="brand">
+          <span class="mark">译</span>
+          <h1>超好用的翻译插件<span class="maker">· 小辰制作</span></h1>
+        </div>
+        <div class="save-state" id="saveState">已保存</div>
+      </header>
+
+      <main>
+        <section class="section" data-tilt>
+          <div class="section-head"><h2>翻译通道</h2></div>
+          <div class="provider-list" id="providerList"></div>
+          <label class="field" id="transmartPanel" hidden>
+            <span>腾讯 Client Key（仅保存在本机）</span>
+            <input id="transmartKey" type="password" autocomplete="off" spellcheck="false" />
+          </label>
+
+          <div class="panel" id="openaiPanel" hidden>
+            <div class="presets" id="presets"></div>
+            <div class="grid2">
+              <label class="field">
+                <span>API 地址</span>
+                <input id="openaiBase" type="text" spellcheck="false" placeholder="https://api.deepseek.com/v1" />
+              </label>
+              <label class="field">
+                <span>模型</span>
+                <input id="openaiModel" type="text" spellcheck="false" placeholder="deepseek-chat" />
+              </label>
+            </div>
+            <label class="field">
+              <span>API Key</span>
+              <input id="openaiKey" type="password" spellcheck="false" placeholder="sk-..." />
+            </label>
+            <label class="field">
+              <span>温度</span>
+              <div class="range-row">
+                <input id="openaiTemp" type="range" min="0" max="1" step="0.05" />
+                <output id="openaiTempOut">0.2</output>
+              </div>
+            </label>
+          </div>
+
+          <div class="test-row">
+            <button id="btnTest" class="btn">测试当前通道</button>
+            <span id="testResult" class="test-result"></span>
+          </div>
+        </section>
+
+        <section class="section" data-tilt>
+          <div class="section-head"><h2>阅读体验</h2></div>
+          <div class="field-row">
+            <div class="field">
+              <label for="targetLang">目标语言</label>
+              <select id="targetLang"></select>
+            </div>
+            <label class="field">
+              <span>译文字号</span>
+              <div class="range-row">
+                <input id="fontScale" type="range" min="0.8" max="1.4" step="0.05" />
+                <output id="fontScaleOut">1.0×</output>
+              </div>
+            </label>
+          </div>
+          <div class="field">
+            <span>译文样式</span>
+            <div class="segmented" id="styleSeg">
+              <button data-style="muted">淡化</button>
+              <button type="button" data-style="gradual" title="新出现的正文译文从紧到松展开">渐次舒展</button>
+            </div>
+          </div>
+          <label class="check">
+            <input type="checkbox" id="selectionTranslate" />
+            <span>选中文字时显示「译选文」</span>
+          </label>
+          <fieldset class="selection-palettes">
+            <legend>选区高亮配色</legend>
+            <div id="paletteChoices"></div>
+          </fieldset>
+          <label class="check">
+            <input type="checkbox" id="translateButtons" />
+            <span>翻译目标网页中的按键名称与菜单文字。<small class="control-example">例如，网页上的 Save 旁会显示「保存」。</small></span>
+          </label>
+          <label class="check">
+            <input type="checkbox" id="mascotOn" aria-label="显示栗亥鸟" />
+            <span>显示栗亥鸟</span>
+          </label>
+        </section>
+
+        <section class="section" data-tilt>
+          <div class="section-head"><h2>自动翻译</h2></div>
+          <label class="check">
+            <input type="checkbox" id="autoAll" />
+            <span>所有网站都自动翻译</span>
+          </label>
+          <label class="field">
+            <span>自动翻译的网站</span>
+            <textarea id="autoSites" rows="4" spellcheck="false" placeholder="news.ycombinator.com&#10;medium.com"></textarea>
+          </label>
+        </section>
+
+        <section class="section" data-tilt>
+          <div class="section-head"><h2>YouTube 双语字幕</h2></div>
+          <div class="check-grid">
+            <label class="check"><input type="checkbox" id="ytAutoStart" /><span>打开视频时自动开启</span></label>
+            <label class="check"><input type="checkbox" id="ytHideNative" /><span>隐藏原生字幕</span></label>
+            <label class="check"><input type="checkbox" id="ytAutoCC" /><span>没有字幕时自动点开 CC</span></label>
+          </div>
+          <div class="field-row">
+            <label class="field">
+              <span>字幕字号</span>
+              <div class="range-row">
+                <input id="ytFontSize" type="range" min="16" max="44" step="1" />
+                <output id="ytFontSizeOut">26</output>
+              </div>
+            </label>
+            <label class="field">
+              <span>距底部距离</span>
+              <div class="range-row">
+                <input id="ytBottom" type="range" min="6" max="30" step="1" />
+                <output id="ytBottomOut">13%</output>
+              </div>
+            </label>
+          </div>
+        </section>
+
+        <section class="section" data-tilt>
+          <div class="section-head"><h2>缓存与快捷键</h2></div>
+          <div class="cache-row">
+            <div class="cache-stat">
+              <span class="cache-num" id="cacheCount">0</span>
+              <span class="cache-text" id="cacheInfo">条译文</span>
+            </div>
+            <button id="btnClearCache" class="btn danger">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 6h18" />
+                <path d="M8 6V4h8v2" />
+                <path d="M19 6l-1 14H6L5 6" />
+                <path d="M10 11v5M14 11v5" />
+              </svg>
+              清除缓存
+            </button>
+          </div>
+          <div class="keys">
+            <div><kbd data-command="toggle-page" data-empty="未分配">读取中</kbd><span>翻译 / 恢复当前页面</span></div>
+            <div><kbd data-command="toggle-subtitle" data-empty="未分配">读取中</kbd><span>开启 / 关闭双语字幕</span></div>
+          </div>
+          <details class="subtitle-benchmark">
+            <summary>高级诊断 · 比较 3× 字幕通道</summary>
+            <p>用同一组 6 句英文逐句直连，统计多少句能在播放窗口内返回。已配置的大模型会消耗少量额度。</p>
+            <button type="button" id="btnCaptionBenchmark" class="btn">开始对比</button>
+            <div id="captionBenchmarkResult" role="status"></div>
+          </details>
+        </section>
+      </main>
+    </div>
+    <script src="shared/defaults.js"></script>
+    <script src="shared/tilt.js"></script>
+    <script src="shared/cselect.js"></script>
+    <script src="shared/mascot.js"></script>
+    <script src="shared/shortcuts.js"></script>
+    <script src="options.js"></script>
+  </body>
+</html>
