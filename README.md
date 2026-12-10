@@ -2,7 +2,7 @@
 
 ## 安装与第一次使用
 
-在本项目 GitHub 仓库的 Releases 页面下载 `immersive-translate-local-1.20.0.zip`。从源码安装时可直接加载仓库根目录。
+[下载 v1.20.0 ZIP](https://github.com/chujiachen167-ui/xiaochen-translate/archive/refs/tags/v1.20.0.zip)。也可进入 [版本发布页](https://github.com/chujiachen167-ui/xiaochen-translate/releases/tag/v1.20.0)，在 Assets 中选择 Source code (zip)。
 
 1. 完整解压 ZIP，将解压后的文件夹放在一个固定位置。
 2. 在 Edge 地址栏打开 `edge://extensions`，或在 Chrome 打开 `chrome://extensions`，开启「开发人员模式」。
