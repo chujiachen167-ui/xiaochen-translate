@@ -14,6 +14,15 @@
 
 在「设置 → 阅读体验 → 快捷翻译」里，还能分别开启两种默认关闭的操作。按住左 `Alt` 键，把鼠标停在段落上约半秒，会单独翻译这一段。在普通输入框里按 `Alt+J`，会先预览选中文字的译文，没选中就预览全文，确认后再替换。
 
+<details>
+<summary>调整译文字号、样式和选区颜色</summary>
+
+打开「阅读体验」，可以先对着示例看效果，下图选中的是「海盐青」。
+
+![「阅读体验」设置页，显示译文样式、七种高亮配色和快捷翻译](screenshots/reading-settings.webp)
+
+</details>
+
 ## YouTube 双语字幕
 
 打开带有 CC 或自动字幕的 YouTube 视频，点「开启双语字幕」或按 `Alt+Shift+V`，画面里就会同时显示原文和译文。
@@ -21,6 +30,15 @@
 [▶ 播放 Edge 双语字幕实录（16 秒）](https://cdn.jsdelivr.net/gh/chujiachen167-ui/xiaochen-translate@fed2f6cc823ef47aa541062d21fd8439e5d58c9d/screenshots/youtube-captions.mp4) · [下载演示视频（MP4，8.8 MB）](https://raw.githubusercontent.com/chujiachen167-ui/xiaochen-translate/main/screenshots/youtube-captions.mp4)
 
 嵌在其他网站里的 YouTube 视频，先播放再开启双语字幕。碰到译文来晚了，打开「回看漏句」可以补看迟到的译文。视频本身要有字幕，插件暂不支持语音转写。
+
+<details>
+<summary>调整双语字幕的字号和位置</summary>
+
+字幕挡住画面时，可以调小字号，或者改一下「距底部距离」，在下方预览效果。
+
+![YouTube 双语字幕设置页，显示自动开启、字号、距底部距离和效果预览](screenshots/caption-settings.webp)
+
+</details>
 
 ## 文件翻译
 
@@ -55,7 +73,7 @@
 
 插件默认的 Microsoft 翻译不用填密钥。换用腾讯交互翻译时，需要填入你自己的 Client Key。也支持配置 DeepSeek 等兼容 OpenAI 的接口，或连接本机 Ollama。外部服务按各自规则计费，预译和重试同样可能产生费用。
 
-![设置页里的翻译通道选择、备用服务开关和测试按钮](screenshots/providers.webp)
+![在翻译通道设置中选择大模型 API 并使用 DeepSeek 的示例](screenshots/model-settings.webp)
 
 图片识别在本机完成，在线翻译会把待译文字发给对应服务商。网页、字幕和漫画在 Microsoft 或腾讯翻译失败时，默认允许改用备用服务（含 Google）。只想用指定服务时，关掉「当前服务失败时，允许改用另一家翻译」。自定义大模型、文件翻译和输入框翻译只走所选通道。密钥和译文缓存都保存在本机。
 
