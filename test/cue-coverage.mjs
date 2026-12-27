@@ -60,6 +60,8 @@ async function playback(provider,rate,withTimeline,lead=0) {
   Object.assign(track,{cues,activeCues:[cues[0]],mode:'showing',kind:'captions'});
   if (withTimeline) Object.defineProperty(v,'textTracks',{value:[track]});
   const seen=new Set(), observed=new Set();
+  // Construct all parallel jsdom fixtures before starting the playback clocks.
+  await Promise.resolve();
   let media=0,index=lead?-1:0,previousWall=performance.now();
   seg.textContent=lead?'':cues[0].text;
   if (lead) track.activeCues=[];

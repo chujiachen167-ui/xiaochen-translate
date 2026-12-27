@@ -84,11 +84,20 @@ async function captions() {
 async function controls() {
   const f=await fixture('<body><p>Article text</p><nav><button><span>Open menu</span></button><div role="menuitem">Save draft</div></nav></body>', 'https://example.test/');
   const {w,d}=f;
-  // jsdom has no pseudo-element layout. Simulate a menu arrow supplied by the site.
+  // Give jsdom a wide text slot and a second site-owned arrow. Exercise the
+  // actual policy and cleanup here. Real geometry is tested in Chrome.
   const style = w.getComputedStyle.bind(w);
-  w.getComputedStyle = (el, pseudo) => pseudo
-    ? {content:el.matches('[role=menuitem]') && pseudo === '::after' ? '"▾"' : 'none'}
-    : style(el);
+  const rect = width=>({x:0,y:0,left:0,top:0,right:width,bottom:24,width,height:24});
+  w.Range.prototype.getClientRects=()=>[rect(80)];
+  w.HTMLElement.prototype.getBoundingClientRect=()=>rect(320);
+  w.HTMLCanvasElement.prototype.getContext=()=>({measureText:()=>({width:100})});
+  w.getComputedStyle=(el,pseudo)=>{
+    if (pseudo) return {content:el.matches('[role=menuitem]') ? '"▾"' : (el.dataset.imtLabel ? '"译"' : 'none'),
+      display:'inline-block', visibility:'visible'};
+    const s=style(el);
+    return {display:s.display||'inline',fontSize:'14px',textAlign:'start',writingMode:'horizontal-tb',
+      opacity:'1',transform:'none',visibility:'visible',position:'static',width:'320px'};
+  };
   const settings={translateButtons:true,style:'dashed'};
   let handler, watch, clicks=0, mutations=0;
   const requests=[];
@@ -97,7 +106,9 @@ async function controls() {
       if(msg.type==='imt:translate') requests.push(...msg.texts);
       setTimeout(()=>cb({ok:true,results:msg.texts.map(x=>msg.type==='imt:translate'?'译 '+x:'')}),2);
     }}};
-  w.eval(await source('content/core.js')); w.eval(await source('content/page.js'));
+  w.eval(await source('content/core.js'));
+  if (!baseline) w.eval(await source('content/compact.js'));
+  w.eval(await source('content/page.js'));
   const toggle = on => handler({type:'imt:set-page',on},{},r=>assert.equal(r.enabled,on));
   const button=d.querySelector('nav button'), label=button.firstElementChild;
   button.onclick=()=>clicks++;
@@ -108,7 +119,10 @@ async function controls() {
   pw.chrome = {
     storage:w.chrome.storage,
     tabs:{query:async()=>[{id:1,url:'https://example.test/'}],
-      sendMessage(id,msg,callback){handler(msg,{},callback);}},
+      sendMessage(id,msg,options,callback){
+        if (!baseline) assert.equal(options.frameId,0);
+        handler(msg,{},callback || options);
+      }},
     runtime:{sendMessage(msg,cb){cb({ok:true,count:0,bytes:0});}}
   };
   pw.eval(await source('popup.js'));
@@ -125,22 +139,24 @@ async function controls() {
     for(let i=0;i<5;i++) {
       await popupClick('恢复原文'); await delay(150); button.click();
       if(!baseline) {
-        assert.equal(button.dataset.imtLabel,'译 Open menu');
-        assert.equal(d.querySelector('[role=menuitem]').dataset.imtLabel,'译 Save draft');
-        assert.ok(d.querySelector('[role=menuitem]').hasAttribute('data-imt-label-before'));
+        assert.equal(label.dataset.imtLabel,'译 Open menu');
+        const menu=d.querySelector('[role=menuitem]');
+        assert.equal(menu.dataset.imtLabel,undefined);
+        assert.equal(menu.hasAttribute('data-imt-label-before'),false);
+        assert.equal(w.__IMT__.compact.list().rows[0][1],'译 Save draft');
         assert.equal(d.querySelectorAll('p .imt-trans').length,1);
       }
       await popupClick('翻译此页面'); await delay(10);
-      assert.equal(button.dataset.imtLabel,undefined);
+      assert.equal(label.dataset.imtLabel,undefined);
     }
     console.log(JSON.stringify({cycles:5,buttonClicks:clicks,controlChildMutations:mutations}));
     if(baseline) return;
     assert.equal(mutations,0); assert.equal(clicks,5); assert.equal(button.firstElementChild,label);
     assert.equal(w.__IMT__.store.value.style,'muted');
     toggle(true); await delay(150); label.firstChild.data='Close menu'; await delay(160);
-    assert.equal(button.dataset.imtLabel,'译 Close menu');
+    assert.equal(label.dataset.imtLabel,'译 Close menu');
     watch({translateButtons:{newValue:false}},'sync'); await delay(130);
-    assert.equal(button.dataset.imtLabel,undefined); assert.equal(w.__IMT__.page.getState().enabled,true);
+    assert.equal(label.dataset.imtLabel,undefined); assert.equal(w.__IMT__.page.getState().enabled,true);
   } finally {observer.disconnect(); popup.close(); f.close();}
 }
 await captions();

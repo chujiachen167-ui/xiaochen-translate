@@ -14,23 +14,30 @@
           <span class="mark">译</span>
           <h1>超好用的翻译插件<span class="maker">· 小辰制作</span></h1>
         </div>
-        <div class="save-state" id="saveState">已保存</div>
+        <div class="save-state" id="saveState" role="status">已保存</div>
       </header>
 
       <main>
         <section class="section" data-tilt>
           <div class="section-head"><h2>翻译通道</h2></div>
           <div class="provider-list" id="providerList"></div>
-          <label class="field" id="transmartPanel" hidden>
-            <span>腾讯 Client Key（仅保存在本机）</span>
-            <input id="transmartKey" type="password" autocomplete="off" spellcheck="false" />
-          </label>
+          <div class="panel" id="transmartPanel" hidden>
+            <label class="field">
+              <span>腾讯 Client Key（仅保存在本机）</span>
+              <input id="transmartKey" type="password" autocomplete="off" spellcheck="false" />
+            </label>
+            <div class="key-row">
+              <button type="button" class="btn ghost" id="saveTencent" disabled>保存密钥</button>
+              <button type="button" class="btn danger" id="removeTencent" hidden>移除</button>
+              <small id="tencentState" role="status"></small>
+            </div>
+          </div>
 
           <div class="panel" id="openaiPanel" hidden>
             <div class="presets" id="presets"></div>
             <div class="grid2">
               <label class="field">
-                <span>API 地址</span>
+                <span>API 地址 · 请勿附加密钥</span>
                 <input id="openaiBase" type="text" spellcheck="false" placeholder="https://api.deepseek.com/v1" />
               </label>
               <label class="field">
@@ -39,9 +46,14 @@
               </label>
             </div>
             <label class="field">
-              <span>API Key</span>
-              <input id="openaiKey" type="password" spellcheck="false" placeholder="sk-..." />
+              <span>API Key · 仅保存在本机，与上方地址绑定</span>
+              <input id="openaiKey" type="password" spellcheck="false" autocomplete="off" placeholder="输入新密钥后点保存" />
             </label>
+            <div class="key-row">
+              <button type="button" class="btn ghost" id="saveModel" disabled>保存密钥</button>
+              <button type="button" class="btn danger" id="removeModel" hidden>移除</button>
+              <small id="keyState" role="status"></small>
+            </div>
             <label class="field">
               <span>温度</span>
               <div class="range-row">
@@ -51,9 +63,16 @@
             </label>
           </div>
 
+          <label class="check" id="fallbackRow" hidden>
+            <input type="checkbox" id="allowFallback" />
+            <span>当前服务失败时，允许改用另一家翻译
+              <small class="control-example" id="fallbackHint"></small>
+            </span>
+          </label>
+          <p id="providerNote" class="control-example"></p>
           <div class="test-row">
             <button id="btnTest" class="btn">测试当前通道</button>
-            <span id="testResult" class="test-result"></span>
+            <span id="testResult" class="test-result" role="status"></span>
           </div>
         </section>
 
@@ -87,9 +106,43 @@
             <legend>选区高亮配色</legend>
             <div id="paletteChoices"></div>
           </fieldset>
+          <figure class="reading-preview" id="readingPreview">
+            <figcaption>
+              <span>阅读预览 · 本地示例</span>
+              <button type="button" id="replayPreview" hidden>重播动效</button>
+            </figcaption>
+            <div class="preview-copy">
+              <span id="sampleSource" lang="en">A <mark>starry</mark> night</span>
+              <span class="imt-trans" dir="auto" id="sampleTranslation"></span>
+            </div>
+          </figure>
+          <fieldset class="writing-tools">
+            <legend>快捷翻译</legend>
+            <label class="check">
+              <input type="checkbox" id="hoverTranslate" />
+              <span>悬停翻译
+                <small class="control-example">按住左 <kbd>Alt</kbd>，鼠标在正文停留约半秒即可翻译这一段。</small>
+              </span>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="inputTranslate" />
+              <span>输入框翻译
+                <small class="control-example">在普通文本框按 <kbd>Alt</kbd> + <kbd>J</kbd> 预览选中文字。未选中时预览全文，确认后才替换。</small>
+              </span>
+            </label>
+            <p>在线翻译会把待译内容交给服务商，译文保存在本机缓存。输入框仅使用选定通道，请勿翻译敏感信息。</p>
+          </fieldset>
           <label class="check">
             <input type="checkbox" id="translateButtons" />
-            <span>翻译目标网页中的按键名称与菜单文字。<small class="control-example">例如，网页上的 Save 旁会显示「保存」。</small></span>
+            <span>翻译目标网页中的按键名称与菜单文字。<small class="control-example">空间够时同排显示双语。悬停或用 Tab 聚焦可查看窄处的另一种语言。</small></span>
+          </label>
+          <label class="check">
+            <input type="checkbox" id="uiTerms" />
+            <span>识别界面术语和产品名<small class="control-example">根据同一组菜单判断词义，保留 Copilot 等产品名。支持简体和繁体中文。</small></span>
+          </label>
+          <label class="check">
+            <input type="checkbox" id="narrowFirst" />
+            <span>窄处优先显示译文<small class="control-example">仅限能完整放下的内置导航译名。关闭后优先保留原文，双语能并排时始终并排。</small></span>
           </label>
           <label class="check">
             <input type="checkbox" id="mascotOn" aria-label="显示栗亥鸟" />
@@ -132,6 +185,17 @@
               </div>
             </label>
           </div>
+          <figure class="caption-preview">
+            <figcaption>字幕预览 · 实际字号随播放器高度变化</figcaption>
+            <div class="preview-scene">
+              <div class="imt-yt imt-yt-show" id="captionPreview">
+                <div class="imt-yt-inner">
+                  <div class="imt-yt-src" id="sampleNative" lang="en"></div>
+                  <div class="imt-yt-dst" id="sampleCaption" dir="auto"></div>
+                </div>
+              </div>
+            </div>
+          </figure>
         </section>
 
         <section class="section" data-tilt>
@@ -157,7 +221,8 @@
           </div>
           <details class="subtitle-benchmark">
             <summary>高级诊断 · 比较 3× 字幕通道</summary>
-            <p>用同一组 6 句英文逐句直连，统计多少句能在播放窗口内返回。已配置的大模型会消耗少量额度。</p>
+            <p>用 6 句英文样例测试 Microsoft 和已配置的腾讯翻译，统计能赶上 3 倍速播放的句数。</p>
+            <label class="check"><input type="checkbox" id="includeModel" /><span>本次也测试大模型，云端服务可能计费</span></label>
             <button type="button" id="btnCaptionBenchmark" class="btn">开始对比</button>
             <div id="captionBenchmarkResult" role="status"></div>
           </details>
@@ -169,6 +234,7 @@
     <script src="shared/cselect.js"></script>
     <script src="shared/mascot.js"></script>
     <script src="shared/shortcuts.js"></script>
+    <script src="shared/preview.js"></script>
     <script src="options.js"></script>
   </body>
 </html>

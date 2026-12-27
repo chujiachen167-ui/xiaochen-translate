@@ -6,10 +6,11 @@
  *  4. 通过 Fetch 拦截伪造 https://www.youtube.com，验证双语字幕覆盖层
  *  5. 截图输出到 test/shots
  *
- * 运行：node test/run-tests.mjs [--headful]
+ * 运行：node test/run-tests.mjs [--headful]，用 IMT_BROWSER 指定 Chrome for Testing。
  */
 import { spawn } from 'node:child_process';
 import http from 'node:http';
+import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,12 +19,12 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // 默认加载本仓库；可用 IMT_EXT_ROOT 指向任意安装副本
 const ROOT = process.env.IMT_EXT_ROOT ? path.resolve(process.env.IMT_EXT_ROOT) : path.resolve(__dirname, '..');
 const FIXTURES = path.join(__dirname, 'fixtures');
+// Installed Chrome may require loading a development extension over its own
+// debugging pipe. This opt-in path never attaches to an existing browser.
+const USE_PLAYWRIGHT = process.env.IMT_USE_PLAYWRIGHT === '1';
 const OFFLINE = process.env.IMT_OFFLINE === '1';
 const MODE = OFFLINE ? 'offline' : 'online';
 const SHOTS = path.join(__dirname, 'shots', MODE);
-const PROFILE = fs.mkdtempSync(path.join(__dirname, '.profile-' + MODE + '-'));
-const PORT = OFFLINE ? 19224 : 19223;
-const WEB_PORT = OFFLINE ? 18732 : 18731;
 
 const EDGE_CANDIDATES = [
   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
@@ -45,6 +46,19 @@ function cleanup() {
   } catch (e) {
     /* noop */
   }
+}
+// The menu is portalled to its own layer, and advertises its state through
+// aria-expanded/aria-controls. Verify that the actual listbox fits and is visible.
+function openMenuCheck(buttonId) {
+  return `(() => {
+    const button=document.getElementById(${JSON.stringify(buttonId)});
+    const panel=document.getElementById(button?.getAttribute('aria-controls'));
+    if (!panel || button.getAttribute('aria-expanded')!=='true') return false;
+    const rect=panel.getBoundingClientRect();
+    return panel.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) &&
+      rect.width>0 && rect.height>0 && rect.top>=-1 && rect.bottom<=innerHeight+1 &&
+      rect.left>=-1 && rect.right<=innerWidth+1 && panel.querySelectorAll('[role=option]').length>5;
+  })()`;
 }
 function check(name, ok, detail) {
   results.push({ name, ok, detail });
@@ -100,6 +114,9 @@ class CDP {
   }
 
   send(method, params = {}, sessionId) {
+    if (this.ws.readyState !== WebSocket.OPEN) {
+      return Promise.reject(new Error('浏览器调试连接已关闭：' + method));
+    }
     const id = ++this.id;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -167,7 +184,10 @@ function startServer() {
     res.writeHead(200, { 'content-type': types[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' });
     fs.createReadStream(file).pipe(res);
   });
-  return new Promise((resolve) => server.listen(WEB_PORT, '127.0.0.1', () => resolve(server)));
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => resolve(server));
+  });
 }
 
 function corsHeaders() {
@@ -183,12 +203,12 @@ function corsHeaders() {
 async function launchBrowser(headful) {
   const exe = process.env.IMT_BROWSER || EDGE_CANDIDATES.find((p) => fs.existsSync(p));
   console.log('浏览器:', exe, '测试模式:', MODE);
-  if (!exe) throw new Error('找不到 Edge / Chrome');
+  if (!exe || !fs.existsSync(exe)) throw new Error('请用 IMT_BROWSER 指定 Edge 或 Chrome for Testing 的可执行文件');
+  // 每个进程单独使用临时配置和端口，避免连到其他测试或正在使用的浏览器。
+  const profile = fs.mkdtempSync(path.join(process.env.IMT_PROFILE_ROOT || os.tmpdir(), 'imt-test-'));
+  const portFile = path.join(profile, 'DevToolsActivePort');
   const args = [
-    `--user-data-dir=${PROFILE}`,
-    `--disable-extensions-except=${ROOT}`,
-    `--load-extension=${ROOT}`,
-    `--remote-debugging-port=${PORT}`,
+    '--remote-debugging-port=0',
     '--disable-gpu',
     '--disable-background-timer-throttling',
     '--disable-renderer-backgrounding',
@@ -200,24 +220,53 @@ async function launchBrowser(headful) {
     '--autoplay-policy=no-user-gesture-required',
     '--window-size=1280,940',
     '--window-position=40,40',
-    '--enable-unsafe-extension-debugging',
     'about:blank'
   ];
+  if (USE_PLAYWRIGHT) {
+    const {chromium}=await import('playwright-core');
+    const context=await chromium.launchPersistentContext(profile,{
+      executablePath:exe,headless:!headful,ignoreDefaultArgs:['--disable-extensions'],
+      args:[...args.slice(0,-1),'--enable-unsafe-extension-debugging','--disable-sync']
+    });
+    const child = {kill:()=>context.close().catch(()=>{})};
+    ACTIVE.child=child;
+    context.once('close',()=>fs.rm(profile,{recursive:true,force:true,maxRetries:5},error=>{
+      if(error) console.warn('测试配置目录仍在使用：'+profile);
+    }));
+    const setup=await context.browser().newBrowserCDPSession();
+    await setup.send('Extensions.loadUnpacked',{path:ROOT});
+    await setup.detach();
+    const [port,endpoint]=fs.readFileSync(portFile,'utf8').split(/\r?\n/);
+    if(!/^\d+$/.test(port) || !endpoint?.startsWith('/devtools/browser/')) throw new Error('未取得测试浏览器调试端口');
+    return {child,wsUrl:`ws://127.0.0.1:${port}${endpoint}`,exe};
+  }
+  args.unshift(`--user-data-dir=${profile}`,`--disable-extensions-except=${ROOT}`,`--load-extension=${ROOT}`);
   if (!headful) args.unshift('--headless=new');
-  const child = spawn(exe, args, { stdio: 'ignore' });
+  const child = spawn(exe, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+  ACTIVE.child = child;
+  let launchError;
+  let diagnostics = '';
+  child.once('error', error => { launchError = error; });
+  child.stderr.on('data', chunk => { diagnostics = (diagnostics + chunk).slice(-1800); });
+  child.once('exit', (code, signal) => {
+    if (code && !child.killed) {
+      console.error('浏览器进程退出：', '0x' + (code >>> 0).toString(16), signal || '', diagnostics);
+    }
+    fs.rm(profile, {recursive:true, force:true, maxRetries:5}, error => {
+      if (error) console.warn('测试配置目录仍在使用：' + profile);
+    });
+  });
   const deadline = Date.now() + 25000;
   while (Date.now() < deadline) {
+    if (launchError) throw launchError;
     if (child.exitCode !== null) throw new Error('浏览器提前退出，退出码 ' + child.exitCode);
-    try {
-      const res = await fetch(`http://127.0.0.1:${PORT}/json/version`);
-      if (res.ok) {
-        const info = await res.json();
-        return { child, wsUrl: info.webSocketDebuggerUrl, exe };
+    if (fs.existsSync(portFile)) {
+      const [port, endpoint] = fs.readFileSync(portFile, 'utf8').split(/\r?\n/);
+      if (/^\d+$/.test(port) && endpoint?.startsWith('/devtools/browser/')) {
+        return { child, wsUrl: `ws://127.0.0.1:${port}${endpoint}`, exe };
       }
-    } catch (e) {
-      /* retry */
     }
-    await sleep(300);
+    await sleep(100);
   }
   child.kill();
   throw new Error('浏览器调试端口未就绪');
@@ -234,6 +283,7 @@ async function main() {
 
   fs.mkdirSync(SHOTS, { recursive: true });
   const server = await startServer();
+  const WEB_PORT = server.address().port;
   ACTIVE.server = server;
   console.log(`静态站点: http://127.0.0.1:${WEB_PORT}`);
 
@@ -257,7 +307,7 @@ async function main() {
     if (!extId) await sleep(300);
   }
 
-  if (!extId && !headful) {
+  if (!extId && !headful && !USE_PLAYWRIGHT) {
     console.log('无头模式未加载扩展，改为有头模式重试…');
     browser.child.kill();
     await sleep(800);
@@ -286,11 +336,10 @@ async function main() {
   const batches = [];
 
   /* 控制器：扩展页面 */
-  const { targetId: controller } = await cdp.send('Target.createTarget', {url: 'about:blank'});
+  const { targetId: controller } = await cdp.send('Target.createTarget', {url: `chrome-extension://${extId}/src/options.html`});
   const { sessionId: ctrl } = await cdp.send('Target.attachToTarget', { targetId: controller, flatten: true });
   await cdp.send('Runtime.enable', {}, ctrl);
   await cdp.send('Page.enable', {}, ctrl);
-  await cdp.send('Page.navigate', {url: `chrome-extension://${extId}/src/options.html`}, ctrl);
   await cdp.send('Page.bringToFront', {}, ctrl);
   await sleep(900);
 
@@ -487,7 +536,7 @@ async function main() {
       return { url: location.href, toast: msg ? msg.textContent : '', title: document.title };
     })()`);
     console.log('自动翻译诊断:', JSON.stringify(diag).slice(0, 300));
-    const stored = await extEval(`(async () => await chrome.storage.sync.get(null))()`);
+    const stored = await extEval(`chrome.storage.sync.get(['provider', 'targetLang', 'autoSites'])`);
     console.log('storage 诊断:', JSON.stringify(stored).slice(0, 300));
     const stateDiag = await extEval(`(async () => {
       const tabs = await chrome.tabs.query({});
@@ -596,7 +645,7 @@ async function main() {
     await cdp.send('Page.enable', {}, popup);
     await cdp.send(
       'Emulation.setDeviceMetricsOverride',
-      { width: 376, height: 424, deviceScaleFactor: 2, mobile: false },
+      { width: 376, height: 596, deviceScaleFactor: 2, mobile: false },
       popup
     );
     // 让 YouTube 标签页成为活动页，再重载弹窗，模拟点击扩展图标
@@ -611,14 +660,14 @@ async function main() {
     await sleep(420);
     const selOpen = await cdp.send(
       'Runtime.evaluate',
-      { expression: `document.querySelector('.cselect').classList.contains('open')`, returnByValue: true },
+      { expression: openMenuCheck('selLang-btn'), returnByValue: true },
       popup
     );
     const shot5b = await cdp.send('Page.captureScreenshot', { format: 'png' }, popup);
     fs.writeFileSync(path.join(SHOTS, 'popup-select.png'), Buffer.from(shot5b.data, 'base64'));
     check('弹窗下拉可展开', selOpen.result && selOpen.result.value === true, String(selOpen.result && selOpen.result.value));
   } catch (e) {
-    console.log('弹窗截图跳过:', String(e.message).slice(0, 120));
+    check('弹窗与语言菜单可交互', false, String(e.message).slice(0, 120));
   }
 
   /* ---------- 设置页截图 ---------- */
@@ -684,8 +733,8 @@ async function main() {
   /* ---------- 自定义下拉 ---------- */
   await ctrlEval(`document.querySelector('#targetLang-btn').click()`);
   await sleep(320);
-  const open1 = await ctrlEval(`document.querySelector('.cselect').classList.contains('open')`);
-  const optCount = await ctrlEval(`document.querySelectorAll('.cselect-option').length`);
+  const open1 = await ctrlEval(openMenuCheck('targetLang-btn'));
+  const optCount = await ctrlEval(`document.querySelectorAll('#targetLang-btn-panel .cselect-option').length`);
   check('自定义下拉可展开', !!open1 && optCount > 5, `open=${open1} options=${optCount}`);
 
   const shotSel = await cdp.send('Page.captureScreenshot', { format: 'png' }, ctrl);

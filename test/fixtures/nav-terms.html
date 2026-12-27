@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Workspace</title>
+<style>
+*{box-sizing:border-box}body{max-width:1100px;margin:50px auto;background:white;color:#17273a;font:14px/1.5 "Segoe UI",Arial,sans-serif}
+h1{font-size:24px}h2{font-size:14px;margin:22px 0 8px;font-weight:500;color:#697080}
+nav{display:flex;align-items:center;padding:8px;gap:4px;background:#f7f8fa;border:1px solid #dce0e5;border-radius:10px;margin-bottom:22px}
+a,button{font:inherit;text-decoration:none;display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 10px;border:none;color:#17273a;background:transparent;cursor:pointer;border-radius:6px;white-space:nowrap}
+a:hover,button:hover{background:#eaeef2}a span{white-space:nowrap;position:static;overflow:hidden;text-overflow:ellipsis}
+#repoActions span{width:50px;text-align:center}#repoIssues span{width:42px;text-align:center}
+#repoIssues span::before{content:"Issues";display:block;visibility:hidden;height:0}
+small{padding:0 6px;border-radius:8px;background:#e6eaee;font-size:12px}
+i{display:inline-block;background:#217f68;border-radius:3px;width:12px;height:12px}
+#flex{width:150px;justify-content:flex-start;text-align:left}
+#mod,#productSettings{width:220px;display:block;text-align:left;background:#fff}#danger{color:#96271a}#mix::after{content:"⌄";padding-left:4px}
+p{max-width:670px}form {margin:0}form button{background:#fff}
+</style></head><body>
+<h1 translate="no">Atlas / Workspace</h1>
+<h2 translate="no">Development</h2>
+<nav id="repo">
+<a data-check id="repoIssues" href="#issues"><i aria-hidden="true"></i><span>Issues</span><small>1.1k</small></a>
+<a data-check id="pull" href="#pull"><span>Pull requests</span><small id="badge" data-check>71</small><span style="display:none">(71)</span></a>
+<a data-check id="repoActions" href="#actions"><span>Actions</span></a>
+<a data-check id="slug" href="/workspace/read-yourself">read-yourself</a>
+<a data-check id="product" href="#ai">Copilot</a>
+<a data-check id="productSettings" href="#options">Copilot settings</a>
+<a data-check id="mod" href="#mod">Moderation</a>
+</nav>
+<h2 translate="no">Team</h2>
+<nav id="business">
+<a data-check id="businessActions" href="#activity"><span>Actions</span></a>
+<button data-check id="flex"><i aria-hidden="true"></i>Tools</button>
+<button data-check id="danger">Delete repository</button>
+<button data-check id="mix">Settings</button>
+<form><button data-check id="submit">Search</button></form>
+</nav>
+<p id="article">A note about moderation.</p>
+<code id="code">Issues + Actions + Copilot</code>
+</body></html>

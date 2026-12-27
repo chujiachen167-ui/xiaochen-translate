@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import {Reader,counts,exportText,openFile,tally,textBook,translateRows} from '../src/reader/document.js';
+
+const book = new Reader(textBook('A shorter paragraph\nA shorter paragraph\n# Part 2\n<script>alert(1)</script>'),'zh-CN');
+assert.equal(book.data.length,2);
+await book.load(0);
+const config={provider:'bing',allowFallback:true,targetLang:'zh-CN'};
+const calls=[];
+const controller=new AbortController();
+const opts={config,signal:controller.signal,send:async req=>{
+  assert.equal(req.config.allowFallback,false);
+  assert.equal(req.purpose,'document');
+  assert.ok(!req.file);
+  calls.push(req);
+  return {ok:true,results:req.texts.map(s=>'译 '+s)};
+}};
+assert.equal(await translateRows(book.page.segments,opts),2);
+assert.deepEqual(calls[0].texts,['A shorter paragraph']);
+assert.equal(counts(book.page).done,2);
+assert.equal(await translateRows(book.page.segments,opts),0);
+const html = await (await exportText(book,true,controller.signal)).text();
+assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;') && !html.includes('<script>'));
+assert.equal(tally(book).total,4);
+assert.equal(tally(book).done,2);
+const list=book.data[1].segments;
+await assert.rejects(translateRows(list,{...opts,send:async()=>({ok:true,results:['partial']})}));
+assert.equal(list.every(s=>s.error && !s.translation),true);
+await translateRows(list,opts);
+assert.ok(calls[1].manualRetry);
+assert.equal(calls[1].texts.length,1);
+book.clearTranslations('ja');
+assert.equal(tally(book).done,0);
+await assert.rejects(translateRows(list,{...opts,send:async req=>{
+  controller.abort();
+  return {ok:true,results:req.texts.map(()=>'late')};
+}}),{name:'AbortError'});
+assert.equal(tally(book).done,0);
+const textDoc=await openFile(new File(['Line'], 'document.md'));
+assert.equal(textDoc.kind,'text');
+await assert.rejects(openFile(new File(['Oops'],'book.exe')));
+await assert.rejects(openFile(new File([],'empty.pdf')));
+await book.close();
+console.log('PASS local document, deduplication, stop, invalid partial response, explicit retry, export escaping');

@@ -2,11 +2,15 @@
   "manifest_version": 3,
   "name": "超好用的翻译插件·小辰制作",
   "short_name": "超好用的翻译插件",
-  "version": "1.20.0",
-  "description": "双语网页翻译 + YouTube 双语字幕。本地运行，可接自己的大模型。",
-  "minimum_chrome_version": "110",
+  "version": "1.0.0",
+  "description": "网页、划词、YouTube 字幕与文件翻译。支持 PDF、EPUB、漫画图片和本地字幕。",
+  "minimum_chrome_version": "116",
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'; base-uri 'none'"
+  },
   "permissions": [
-    "storage"
+    "storage",
+    "offscreen"
   ],
   "host_permissions": [
     "<all_urls>"
@@ -35,17 +39,10 @@
   "content_scripts": [
     {
       "matches": [
-        "*://*.youtube.com/*"
+        "<all_urls>"
       ],
       "js": [
-        "src/shared/defaults.js",
-        "src/content/core.js",
-        "src/content/caption-track.js",
-        "src/content/youtube.js"
-      ],
-      "css": [
-        "src/shared/theme.css",
-        "src/content/content.css"
+        "src/content/embedded.js"
       ],
       "run_at": "document_start",
       "all_frames": false
@@ -55,8 +52,50 @@
         "*://*.youtube.com/*"
       ],
       "js": [
+        "src/shared/defaults.js",
+        "src/content/core.js",
+        "src/content/caption-track.js",
+        "src/content/youtube.js"
+      ],
+      "css": [
+        "src/content/content.css"
+      ],
+      "run_at": "document_start",
+      "all_frames": false,
+      "exclude_matches": [
+        "*://*.youtube.com/embed/*"
+      ]
+    },
+    {
+      "matches": [
+        "*://*.youtube.com/embed/*",
+        "*://*.youtube-nocookie.com/embed/*"
+      ],
+      "js": [
+        "src/shared/defaults.js",
+        "src/content/core.js",
+        "src/content/caption-track.js",
+        "src/content/youtube.js",
+        "src/content/embedded.js"
+      ],
+      "css": [
+        "src/content/content.css"
+      ],
+      "run_at": "document_start",
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "*://*.youtube.com/*",
+        "*://*.youtube-nocookie.com/embed/*"
+      ],
+      "js": [
+        "src/content/terms.js",
+        "src/content/compact.js",
         "src/content/page.js",
-        "src/content/selection.js"
+        "src/content/selection.js",
+        "src/content/quick.js",
+        "src/content/comics.js"
       ],
       "run_at": "document_idle"
     },
@@ -67,17 +106,21 @@
       "js": [
         "src/shared/defaults.js",
         "src/content/core.js",
+        "src/content/terms.js",
+        "src/content/compact.js",
         "src/content/page.js",
-        "src/content/selection.js"
+        "src/content/selection.js",
+        "src/content/quick.js",
+        "src/content/comics.js"
       ],
       "css": [
-        "src/shared/theme.css",
         "src/content/content.css"
       ],
       "run_at": "document_idle",
       "all_frames": false,
       "exclude_matches": [
-        "*://*.youtube.com/*"
+        "*://*.youtube.com/*",
+        "*://*.youtube-nocookie.com/embed/*"
       ]
     }
   ],

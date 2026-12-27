@@ -12,9 +12,9 @@
       <header class="head">
         <div class="brand">
           <span class="mark">译</span>
-          <h1>超好用的翻译插件<span class="maker">·小辰制作</span></h1>
+          <h1>超好用的翻译插件<span class="maker">·小辰制作</span> <span id="buildNumber"></span></h1>
         </div>
-        <button id="btnSettings" class="icon-btn" title="设置">
+        <button id="btnSettings" class="icon-btn" title="设置" aria-label="打开扩展设置">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7">
             <circle cx="12" cy="12" r="3.2" />
             <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6 1.7 1.7 0 0 0 10 3.05V3a2 2 0 1 1 4 0v.1A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.26.6.85 1 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
@@ -30,20 +30,56 @@
 
       </div>
 
+      <section id="pictureCard" class="card" hidden>
+        <div class="row">
+          <select class="select" id="pictureSource" aria-label="图片原文语种">
+            <option value="auto">自动 · 日漫 / 英文</option>
+            <option value="jpn_vert">日文竖排</option>
+            <option value="eng">英文</option>
+            <option value="jpn">日文横排</option>
+            <option value="chi_sim">简体中文</option>
+          </select>
+          <button id="btnImages" type="button" aria-pressed="false">连续翻译图片</button>
+        </div>
+        <div id="pictureStatus" role="status" hidden></div>
+      </section>
+      <div id="pageProgress" role="status" hidden>
+        <span id="pageSummary"></span>
+        <button id="btnRetry" type="button" class="row-action" hidden>重试失败段</button>
+      </div>
+      <div class="menu-prefs" id="menuPrefs" hidden>
+        <label><input id="menuLabels" type="checkbox">翻译按钮和菜单</label>
+        <label title="仅用于有内置译名的导航。关闭后窄处优先保留原文。"><input id="menuFirst" type="checkbox">窄处优先译文</label>
+      </div>
+      <details id="compactDetails" hidden>
+        <summary><span id="compactTitle">紧凑区域译文</span><span class="compact-action">查看对照</span><span class="compact-back">收起对照</span></summary>
+        <input id="compactSearch" type="search" aria-label="查找窄处原文或译文" maxlength="120" placeholder="查找原文或译文" autocomplete="off" spellcheck="false">
+        <div id="compactList" tabindex="0" aria-label="窄处原文和译文"></div>
+        <button type="button" id="compactMore" hidden>显示更多</button>
+      </details>
       <section class="card" data-tilt>
         <div class="row">
           <label class="row-label" for="selLang">目标语言</label>
           <select id="selLang" class="select"></select>
         </div>
         <div class="row">
-          <span class="row-label">翻译通道</span>
-          <button id="btnProvider" class="row-action">
-            <span id="providerLabel">Microsoft 翻译</span>
-            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg>
-          </button>
+          <label class="row-label" for="selProvider">翻译通道</label>
+          <select id="selProvider" class="select"></select>
+        </div>
+        <label id="fallbackChoice" hidden>
+          <input type="checkbox" id="chkFallback">
+          <span id="fallbackLabel"></span>
+        </label>
+        <div class="row" id="scaleRow">
+          <span class="row-label" id="scaleLabel">译文字号</span>
+          <div class="stepper" role="group" aria-labelledby="scaleLabel">
+            <button id="sizeDown" type="button" aria-label="缩小字号">A−</button>
+            <button id="sizeReset" type="button" title="恢复默认字号" aria-label="恢复默认字号">100%</button>
+            <button id="sizeUp" type="button" aria-label="放大字号">A+</button>
+          </div>
         </div>
         <div class="row">
-          <span class="row-label">自动翻译此站</span>
+          <label class="row-label" for="chkAutoSite"><span id="autoLabel">自动翻译此站</span><small id="siteHost"></small></label>
           <label class="switch">
             <input type="checkbox" id="chkAutoSite" />
             <span class="track"><span class="thumb"></span></span>
@@ -55,14 +91,31 @@
         <div class="row">
           <span id="secondaryLabel" class="row-label">YouTube 双语字幕</span>
           <button type="button" id="btnSubtitle" class="row-action"><span id="subtitleLabel">开启双语字幕</span><kbd data-command="toggle-subtitle" hidden></kbd></button>
+          <a id="ytOpenSource" target="_blank" rel="noopener noreferrer" hidden>在 YouTube 打开 ↗</a>
         </div>
-        <small id="ytDelivery" hidden></small>
+        <select id="embedPicker" class="select" aria-label="选择内嵌视频" hidden></select>
+        <div id="ytReadout" hidden>
+          <span id="ytState"></span>
+          <small id="ytDelivery" hidden></small>
+          <details id="ytReview" hidden>
+            <summary id="ytReviewTitle">回看漏句</summary>
+            <ol id="ytReviewList" aria-label="本段播放中未完整显示的字幕"></ol>
+          </details>
+        </div>
       </section>
+
+      <button id="btnReader" class="card reader-link" type="button">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 3h10l6 6v12H4zM14 3v6h6M8 13h8m-8 4h5"/></svg>
+        <strong>文件翻译</strong>
+        <span>PDF · EPUB · 图片与漫画 · 字幕</span>
+        <svg aria-hidden="true" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 16 16 4M4 4h12v12"/></svg>
+      </button>
 
       <p id="selectionHint" class="selection-hint" hidden>
         <span class="hint-hand" aria-hidden="true">👉</span>
         <span class="hint-copy">选中原文，点<strong>「译选文」</strong></span>
       </p>
+      <button id="configure" class="row-action" hidden>去设置填写密钥 ↗</button>
       <p id="status" class="status" role="status"></p>
 
       <footer class="foot">

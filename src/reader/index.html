@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>文件翻译 · 小辰翻译</title>
+  <link rel="icon" href="../../icons/icon32.png">
+  <link rel="stylesheet" href="../shared/theme.css">
+  <link rel="stylesheet" href="index.css">
+  <link rel="stylesheet" href="player.css">
+  <script src="../shared/defaults.js"></script>
+  <script type="module" src="index.js"></script>
+</head>
+<body class="imt-mesh">
+<header class="top">
+  <div class="brand"><span class="seal">译</span>小辰翻译<span class="slash">/</span><span id="brandTitle">文件翻译</span></div>
+  <div class="row actions">
+    <button class="plain" id="changeFile" hidden>换文件</button>
+    <button class="plain" id="settings"><svg viewBox="0 0 24 24"><path d="M4 7h7m4 0h5M4 17h3m4 0h9"/><circle cx="13" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>设置</button>
+  </div>
+</header>
+<input id="file" type="file" accept=".pdf,.epub,.jpg,.jpeg,.png,.webp,.bmp,.srt,.vtt,.txt,.md" hidden>
+<main id="start">
+  <section id="drop" class="surface">
+    <div class="hero">
+      <div class="paperStack" aria-hidden="true">
+        <div class="sheet back"><svg viewBox="0 0 100 120"><path d="M16 18h45M16 30h67M16 42h57M16 55h67M16 67h42"/></svg></div>
+        <div class="sheet front"><span>文</span><div>Aa</div></div>
+        <div class="star"><svg viewBox="0 0 48 48"><path d="M24 5v38M5 24h38M10 10l28 28m0-28L10 38"/></svg></div>
+      </div>
+      <h1>文件翻译</h1>
+      <p>拖入文件，边读边译。也可以直接粘贴文字或截图。</p>
+      <div class="row centered">
+        <button class="primary" id="browse"><svg viewBox="0 0 24 24"><path d="M12 4v12m-5-7 5-5 5 5M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/></svg>选择文件</button>
+        <button id="paste">粘贴文字</button>
+      </div>
+    </div>
+    <div id="formats">
+      <button data-format=".pdf"><span class="icon pdf"><svg viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM14 3v5h5M8 12h8M8 16h5"/></svg></span><b>PDF</b><small>原页与译文对照</small></button>
+      <button data-format=".epub"><span class="icon book"><svg viewBox="0 0 24 24"><path d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1v14"/></svg></span><b>EPUB</b><small>按章节读双语书</small></button>
+      <button data-format=".jpg,.jpeg,.png,.webp,.bmp"><span class="icon pic"><svg viewBox="0 0 24 24"><path d="M3 4h18v16H3zM3 16l5-5 5 5 3-3 5 5"/><circle cx="16" cy="9" r="1.5"/></svg></span><b>图片与漫画</b><small>识别对白，译回原图</small></button>
+      <button data-format=".srt,.vtt"><span class="icon video"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M10 10a3 3 0 1 0 0 4m8-4a3 3 0 1 0 0 4"/></svg></span><b>SRT / VTT</b><small>双语字幕与本地播放</small></button>
+    </div>
+  </section>
+  <p id="privacy"><svg viewBox="0 0 24 24"><path d="M12 2 4 5v7q0 6 8 10 8-4 8-10V5zM8.5 12l2.5 2.5 4.5-5"/></svg>文件在本机解析。点击翻译后，仅将待译文字发给选中的服务。</p>
+</main>
+<main id="desk" hidden>
+  <section class="bar surface">
+    <div class="docTitle"><b id="kind"></b><h1 id="title"></h1></div>
+    <div class="row controls">
+      <select id="provider" aria-label="本次翻译通道"></select>
+      <select id="language" aria-label="本次目标语言"></select>
+      <button id="translate" class="primary">翻译本页</button>
+      <button id="all">翻译全部</button>
+      <button id="stop" class="dark" hidden>停止</button>
+      <button id="download"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>导出</button>
+    </div>
+  </section>
+  <div class="meta row"><span id="destination"></span><button id="adoptModel" hidden>模型有变更 · 查看</button><span id="count" role="status"></span></div>
+  <div id="space">
+    <aside id="navigation" class="surface">
+      <div class="row"><b id="navTitle">目录</b><span id="pages"></span></div>
+      <input id="search" type="search" placeholder="查找章节或页码" aria-label="查找章节或页码" hidden>
+      <nav id="chapters"></nav>
+      <div class="row paging"><button id="prev" aria-label="上一节">←</button><button id="next" aria-label="下一节">→</button></div>
+    </aside>
+    <section id="visual" class="surface" hidden>
+      <div id="videoHost" hidden></div>
+      <div id="art" hidden>
+        <div id="visualBar" class="row">
+          <button id="scanBook" hidden title="在本机识别整份 PDF 中尚无文字的页面">识别扫描页</button>
+          <button id="imageMode" hidden>查看原图</button>
+          <button id="zoomOut" aria-label="缩小原图">−</button>
+          <button id="zoom" title="恢复适合宽度">100%</button>
+          <button id="zoomIn" aria-label="放大原图">+</button>
+        </div>
+        <div class="scroller" id="viewport"><div id="frame"><div id="sheet"></div><div id="regions"></div><div id="rect" hidden></div></div></div>
+        <div class="row ocr">
+          <select id="script" aria-label="识别原文语种"><option value="auto">自动 · 日漫 / 英文</option><option value="eng">英文</option><option value="chi_sim">简体中文</option><option value="jpn">日文横排</option><option value="jpn_vert">日文竖排</option></select>
+          <button id="ocr">识别整页</button><button id="crop" aria-pressed="false">框选识别</button><button id="manual" aria-pressed="false">手动框选</button>
+        </div>
+      </div>
+    </section>
+    <article class="surface" id="paper">
+      <div class="row paperHead">
+        <h2 id="sectionTitle"></h2>
+        <div class="row">
+          <select id="mode" aria-label="阅读模式"><option value="both">双语对照</option><option value="source">只看原文</option><option value="target">只看译文</option></select>
+          <button id="smaller" aria-label="缩小正文字号">A−</button>
+          <button id="bigger" aria-label="放大正文字号">A+</button>
+        </div>
+      </div>
+      <div id="lines" data-mode="both" class="scroller"></div>
+      <button id="follow" hidden>定位到当前字幕</button>
+    </article>
+  </div>
+</main>
+<div class="status" id="notice" hidden role="status" aria-live="polite"></div>
+<dialog id="pasteDialog">
+  <form id="pasteForm">
+    <h2>粘贴文字</h2>
+    <textarea id="raw" required maxlength="500000" rows="10" placeholder="粘贴文章、笔记或一段对话"></textarea>
+    <div class="row end"><button type="button" data-cancel>取消</button><button type="submit" class="primary">开始阅读</button></div>
+  </form>
+</dialog>
+<dialog id="editDialog">
+  <form id="editForm">
+    <h2 id="editTitle">校对文字</h2>
+    <div class="context" id="contextBefore" hidden></div>
+    <label>原文<textarea id="sourceText" required rows="5" dir="auto"></textarea></label>
+    <label>译文<textarea id="targetText" rows="5" dir="auto" placeholder="可直接输入译文，或留空后点翻译"></textarea></label>
+    <div class="context" id="contextAfter" hidden></div>
+    <label id="applyLine" hidden><input type="checkbox" id="applyMatch"><span id="matchInfo"></span></label>
+    <div class="row end"><button type="button" id="removeLine" hidden>移除选框</button><button data-cancel type="button">取消</button><button type="submit" class="primary">保存</button></div>
+  </form>
+</dialog>
+<dialog id="exportDialog">
+  <h2>导出文件</h2>
+  <p id="exportInfo"></p>
+  <div id="choices"></div>
+  <div class="row end"><button data-cancel>取消</button></div>
+</dialog>
+<dialog id="askDialog">
+  <form method="dialog">
+    <h2 id="askTitle"></h2><p id="askText"></p>
+    <div class="row end"><button value="cancel" autofocus>取消</button><button class="primary" value="ok" id="confirm">继续</button></div>
+  </form>
+</dialog>
+</body></html>

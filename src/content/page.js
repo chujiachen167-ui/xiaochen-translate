@@ -5,36 +5,50 @@
   const NS = g.__IMT__;
   if (!NS) return;
   const U = NS.util;
-
-  const SKIP_TAGS = new Set([
-    'SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'CODE', 'PRE', 'KBD', 'SAMP', 'VAR',
-    'TEXTAREA', 'INPUT', 'SELECT', 'OPTION', 'SVG', 'CANVAS', 'IFRAME', 'VIDEO',
-    'AUDIO', 'OBJECT', 'EMBED', 'MAP', 'AREA', 'MATH', 'PROGRESS', 'METER'
-  ]);
+  const compact = NS.compact;
 
   const CONTROL = 'button,[role="button"],[role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"],[role="tab"],[role="switch"]';
-  const EXCLUDED = '#imt-ui-host,#movie_player,.imt-yt,.imt-trans,[translate="no"],[data-imt-skip],[aria-hidden="true"],[contenteditable]:not([contenteditable="false"]),[role="slider"],[role="textbox"]';
-  // 这些标签本身是行内元素，只有被 flex 布局「块级化」后才成为独立块，译文应保持行内
-  const INLINE_ORIGIN = new Set(['A', 'SPAN', 'BUTTON', 'LABEL', 'B', 'STRONG', 'EM', 'I', 'SMALL', 'TIME', 'CITE']);
-
+  const ASSISTIVE = '.sr-only,.screen-reader-only,.screen-reader-text,.visually-hidden,.visuallyHidden';
+  const EXCLUDED = [
+    '#imt-ui-host,#movie_player,#shorts-player,.ytp-caption-window-container,.imt-yt,.imt-trans',
+    '[inert],[role="progressbar"],[role="timer"]', ASSISTIVE,
+    'script,style,noscript,template,code,pre,kbd,samp,var,textarea,input,select,option,svg,canvas',
+    'iframe,video,audio,object,embed,map,area,math,progress,meter',
+    '[translate="no"],[data-imt-skip],[hidden],[aria-hidden="true"],[contenteditable]:not([contenteditable="false"])',
+    '[role="slider"],[role="textbox"],[role="searchbox"],[role="combobox"]'
+  ].join(',');
   const STATE = {
     on: false,
     settings: null,
     generation: 0,
-    scanning: false,
-    rescan: false,
-    total: 0,
-    done: 0,
+    running: false,
+    wake: null,
+    reprioritize: false,
+    units: new Map(),
+    anchors: new Map(),
+    queue: new Map(),
+    failed: new Set(),
+    usedFallbacks: new Set(),
+    pendingCount: 0,
     counts: 0,
+    termGroups: new WeakMap(),
+    changedMenus: new Set(),
+    localLabels: 0,
+    protectedNames: 0,
     observer: null,
     url: location.href,
-    pending: []
+    pending: new Set()
   };
 
   let styleCache = new WeakMap();
+  let concealed = new WeakSet();
+  let inspected = new WeakSet();
   let scanTimer = 0;
   let urlTimer = 0;
   let emptyHintShown = false;
+  let extraExclusions = '';
+  let oldScale = '';
+  let oldPriority = '';
 
   /* ---------------- DOM 判定 ---------------- */
 
@@ -43,17 +57,21 @@
     if (!s) {
       s = getComputedStyle(el);
       styleCache.set(el, s);
+      if (compact) {
+        inspected.add(el);
+        if (isHiddenStyle(s) || noTextInk(s,el)) concealed.add(el);
+      }
     }
     return s;
   }
 
   function isHiddenStyle(s) {
     if (s.display === 'none' || s.visibility === 'hidden' || s.visibility === 'collapse' || s.opacity === '0') return true;
-    // 读屏专用文本（sr-only）：1px 绝对定位 / clip / clip-path: inset(50%)
-    if (s.position === 'absolute') {
-      const w = parseFloat(s.width);
-      const h = parseFloat(s.height);
-      if ((w <= 1 || h <= 1) && s.overflow === 'hidden') return true;
+    if (s.contentVisibility==='hidden' || s.opacity && +s.opacity<0.01) return true;
+    // Tiny clipped labels are not necessarily absolutely positioned.
+    if (s.display!=='inline' && s.display!=='contents') {
+      const tiny=(n,v)=>parseFloat(n)<=1 && /^(hidden|clip)$/.test(v);
+      if (tiny(s.width,s.overflowX||s.overflow) || tiny(s.height,s.overflowY||s.overflow)) return true;
     }
     if (s.clip && s.clip !== 'auto') return true;
     if (s.clipPath && s.clipPath !== 'none' && /inset\(\s*50%/.test(s.clipPath)) return true;
@@ -61,25 +79,29 @@
     return false;
   }
 
+  function noTextInk(s,el) {
+    return parseFloat(s.fontSize)===0 || !el?.hasAttribute('data-imt-narrow') && /^(transparent|rgba\(.+,\s*0\))$/.test(s.webkitTextFillColor || s.color || '');
+  }
+
+  function excludedByTree(el) {
+    const details=el.closest('details:not([open])');
+    if (details && el!==details && !details.querySelector(':scope > summary')?.contains(el)) return true;
+    return el.closest(EXCLUDED) || (extraExclusions && el.closest(extraExclusions));
+  }
+
   function isBlockDisplay(display) {
-    return display !== 'inline' && display !== 'contents' && display !== 'none' && !display.startsWith('ruby');
+    return !!display && display !== 'inline' && display !== 'contents' && display !== 'none' && !display.startsWith('ruby');
   }
 
   function shouldSkipEl(el) {
-    if (SKIP_TAGS.has(el.tagName)) return true;
-    if (el.hasAttribute('data-imt') || el.classList.contains('imt-trans')) return true;
-    if (el.hasAttribute('data-imt-skip') || el.getAttribute('translate') === 'no') return true;
-    if (el.getAttribute('aria-hidden') === 'true') return true;
-    if (el.isContentEditable) return true;
-    if (el.id === 'imt-ui-host' || el.id === 'movie_player') return true;
-    if (el.classList.contains('ytp-caption-window-container')) return true;
-    if (el.matches(EXCLUDED)) return true;
-    return false;
+    if (compact && el.matches(ASSISTIVE)) concealed.add(el);
+    return el.isContentEditable || el.matches(EXCLUDED) || (extraExclusions && el.matches(extraExclusions));
   }
 
   /* ---------------- 文本筛选 ---------------- */
 
   function isNoise(text) {
+    if (/^\(?\d[\d.,]*\s?[kKmMbB]\+?\)?$/.test(text)) return true;
     if (/^[\s\p{P}\p{S}\d]+$/u.test(text)) return true;
     if (/^(https?:\/\/|www\.)\S+$/i.test(text)) return true;
     if (/^[\w.+-]+@[\w-]+\.[\w.]+$/.test(text)) return true;
@@ -87,86 +109,80 @@
     return false;
   }
 
-  function alreadyInTarget(text, lang) {
+  function alreadyInTarget(text, lang, anchor) {
     if (!lang) return false;
     const han = (text.match(/[\u4e00-\u9fff]/g) || []).length;
     const kana = (text.match(/[\u3040-\u30ff]/g) || []).length;
     const hangul = (text.match(/[\uac00-\ud7af]/g) || []).length;
-    const latin = (text.match(/[A-Za-z\u00c0-\u024f\u0400-\u04ff]/g) || []).length;
+    const latin = (text.match(/[A-Za-z\u00c0-\u024f]/g) || []).length;
+    const declared = anchor.closest('[lang]')?.lang?.toLowerCase() || '';
     if (lang.startsWith('zh')) {
-      return han >= 2 && hangul === 0 && han > kana * 2 && han >= latin;
+      // A shared Han alphabet does not make Japanese, Simplified and Traditional equivalent.
+      if (/^ja(?:-|$)/.test(declared)) return false;
+      if (lang === 'zh-CN' && /^zh-(?:hant|tw|hk|mo)(?:-|$)/.test(declared)) return false;
+      if (lang === 'zh-TW' && /^zh-(?:hans|cn|sg)(?:-|$)/.test(declared)) return false;
+      return han >= 2 && hangul === 0 && kana === 0 && han >= latin;
     }
-    if (lang === 'ja') return kana >= 2 || (han >= 4 && latin === 0);
+    if (lang === 'ja') return kana >= 2 || (han >= 2 && latin === 0 && /^ja(?:-|$)/.test(declared));
     if (lang === 'ko') return hangul >= 2;
-    if (lang === 'en') return latin >= 3 && han === 0 && kana === 0 && hangul === 0;
+    if (lang === 'en') return latin >= 3 && !/[^\p{ASCII}]/u.test(text.replace(/[\p{P}\p{S}]/gu, '')) &&
+      /^en(?:-|$)/.test(declared);
     return false;
   }
 
   /* ---------------- 扫描 ---------------- */
 
   function buildUnit(anchor, nodes) {
-    if (anchor.hasAttribute('data-imt')) return null;
-    if (anchor.closest('#imt-ui-host')) return null;
-
-    const display = styleOf(anchor).display;
-    // flex / grid 容器内直接挂文本时，插入块级译文会挤压布局，直接跳过
-    if (/flex|grid/.test(display)) return null;
+    const refNode = nodes[nodes.length - 1];
+    if (!refNode?.parentNode || STATE.units.has(refNode)) return null;
 
     let text = '';
     for (const n of nodes) text += n.textContent || '';
     text = U.collapse(text);
-    if (text.length < 2 || text.length > 5000) return null;
+    if (text.length < 2) return null;
     if (isNoise(text)) return null;
     if (!STATE.settings) return null;
-    if (alreadyInTarget(text, STATE.settings.targetLang)) return null;
+    if (alreadyInTarget(text, STATE.settings.targetLang, anchor)) return null;
 
-    const refNode = nodes[nodes.length - 1];
-    if (!refNode || !refNode.parentNode) return null;
-
-    // 导航条这类「flex 行 + 行内元素」的场景，译文跟在原文同一行，避免把导航撑成两行
-    let inline = false;
-    const parentEl = anchor.parentElement;
-    if (parentEl && INLINE_ORIGIN.has(anchor.tagName)) {
-      const isFlexRow = (el) => {
-        if (!el) return false;
-        const s = styleOf(el);
-        return (s.display === 'flex' || s.display === 'inline-flex') && (s.flexDirection || 'row').startsWith('row');
-      };
-      // ul(flex) > li > a 这类多级结构也要覆盖，最多向上找三层
-      let anc = parentEl;
-      for (let i = 0; i < 3 && anc && !inline; i++) {
-        inline = isFlexRow(anc);
-        anc = anc.parentElement;
-      }
-    }
-
-    return { anchor, nodes, refNode, text, inline };
+    const unit={anchor,nodes,refNode,text};
+    if (compact && !compact.readable(unit)) return null;
+    unit.compact=compact?.needsCompact(unit,styleOf);
+    return unit;
   }
 
-  function controlText(el) {
+  function controlText(el,nodes) {
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     const parts = [];
     while (walker.nextNode()) {
       const parent = walker.currentNode.parentElement;
-      if (!parent.closest('svg,script,style,[hidden],[aria-hidden="true"],[data-imt-skip],[translate="no"]')) {
+      if (excludedByTree(parent) || noTextInk(styleOf(parent),parent)) continue;
+      let ancestor = parent;
+      while (ancestor !== el && !isHiddenStyle(styleOf(ancestor))) ancestor = ancestor.parentElement;
+      if (ancestor===el && (!compact || compact.hasInk(walker.currentNode))) {
         parts.push(walker.currentNode.data);
+        nodes?.push(walker.currentNode);
       }
     }
     return U.collapse(parts.join(' '));
   }
 
-  const labelSources = new WeakMap();
   function walkControl(el, units) {
-    if (!STATE.settings.translateButtons) return;
-    const text = controlText(el);
-    if (el.hasAttribute('data-imt-label')) {
-      if (labelSources.get(el) === text) return;
-      el.removeAttribute('data-imt-label');
-      el.removeAttribute('data-imt-label-before');
+    if (!compact || !STATE.settings.translateButtons || STATE.units.has(el) || el.hasAttribute('data-imt-label')) return;
+    const nodes=[];
+    const text = controlText(el,nodes);
+    if (text.length >= 2 && text.length <= 500 && !isNoise(text) && !alreadyInTarget(text, STATE.settings.targetLang, el)) {
+      units.push({ anchor: el, refNode: el, nodes, text, control: true, compact:true });
     }
-    if (text.length >= 2 && text.length <= 500 && !isNoise(text) && !alreadyInTarget(text, STATE.settings.targetLang)) {
-      units.push({ anchor: el, refNode: el, text, control: true });
+  }
+
+  function hasSkippedDescendants(child) {
+    if (!child.childElementCount) return false;
+    if (child.querySelector(CONTROL + ',' + EXCLUDED)) return true;
+    if (extraExclusions && child.querySelector(extraExclusions)) return true;
+    for (const descendant of child.querySelectorAll('*')) {
+      if (isHiddenStyle(styleOf(descendant)) || noTextInk(styleOf(descendant),descendant)) return true;
     }
+    return false;
   }
 
   function walkBlock(el, units, inlineContainer = false) {
@@ -187,7 +203,7 @@
 
     for (const node of el.childNodes) {
       if (node.nodeType === 3) {
-        if (node.data && node.data.trim()) run.push(node);
+        if (!noTextInk(st,el) && (node.data.trim() || run.length)) run.push(node);
         continue;
       }
       if (node.nodeType !== 1) continue;
@@ -196,7 +212,7 @@
         flush();
         continue;
       }
-      if (shouldSkipEl(child)) {
+      if ((el.tagName==='DETAILS' && !el.open && child.tagName!=='SUMMARY') || shouldSkipEl(child)) {
         flush();
         continue;
       }
@@ -206,7 +222,8 @@
         continue;
       }
       // display:contents 的元素不生成盒子，但子元素仍参与父级排版，必须继续下钻
-      if (child.matches(CONTROL) || cs.display === 'contents' || isBlockDisplay(cs.display) || child.querySelector(CONTROL)) {
+      const navLink=child.tagName==='A' && child.closest('nav,[role="navigation"],[role="menu"],[role="toolbar"]');
+      if (navLink || noTextInk(cs,child) || child.matches(CONTROL+',label,summary') || cs.display === 'contents' || isBlockDisplay(cs.display) || hasSkippedDescendants(child)) {
         flush();
         walkBlock(child, units, true);
         continue;
@@ -232,7 +249,11 @@
     const units = [];
     if (!root || !root.isConnected) return units;
     const element = root.nodeType === 3 ? root.parentElement : root;
-    if (!element?.closest || element.closest(EXCLUDED)) return units;
+    if (!element?.closest || excludedByTree(element)) return units;
+    // A change inside a hidden panel can enter the scanner below the hidden ancestor.
+    for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+      if (isHiddenStyle(styleOf(parent))) return units;
+    }
     const control = element.closest(CONTROL);
     if (control) {
       walkBlock(control, units);
@@ -262,11 +283,11 @@
     const text = String(translation || '').trim();
     if (!text || text === unit.text) return false;
     const span = document.createElement('span');
-    span.className = 'imt-trans' + (unit.inline ? ' imt-trans-inline' : '');
+    span.className = 'imt-trans';
     span.setAttribute('lang', STATE.settings.targetLang);
     span.setAttribute('dir', 'auto');
     span.textContent = text;
-    if (unit.animateEntry && STATE.settings.style === 'gradual' && !unit.inline &&
+    if (unit.animateEntry && STATE.settings.style === 'gradual' &&
         !g.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
       span.classList.add('imt-arrive');
       // Keep long paragraphs and joining scripts as one native, selectable text run.
@@ -287,7 +308,8 @@
     const parent = ref.parentNode;
     if (!parent) return false;
     parent.insertBefore(span, ref.nextSibling);
-    unit.anchor.setAttribute('data-imt', '1');
+    unit.span = span;
+    compact?.watchBlock(unit);
     STATE.counts += 1;
     return true;
   }
@@ -300,21 +322,14 @@
 
   function applyResult(unit, translation) {
     if (!unit.refNode.isConnected || !unit.anchor.contains(unit.refNode)) return;
-    if (unit.control) {
-      if (!STATE.settings.translateButtons || controlText(unit.anchor) !== unit.text) return;
-      if (translation && translation !== unit.text) {
-        const hasContent = pseudo => {
-          const content = getComputedStyle(unit.anchor, pseudo).content;
-          return content && content !== 'none' && content !== 'normal';
-        };
-        if (hasContent('::after')) {
-          if (hasContent('::before')) return;
-          unit.anchor.setAttribute('data-imt-label-before', '');
-        }
-        unit.anchor.setAttribute('data-imt-label', translation);
-        labelSources.set(unit.anchor, unit.text);
-        STATE.counts++;
-      }
+    if (excludedByTree(unit.anchor) || compact && !compact.readable(unit)) return;
+    if (compact && unit.compact) {
+      const value=String(translation||'').trim();
+      if (!value || value===unit.text) return;
+      const source=unit.control ? controlText(unit.anchor) : U.collapse(unit.nodes.map(node=>node.textContent).join(''));
+      if (source!==unit.text || unit.control && !STATE.settings.translateButtons) return;
+      compact.add(unit,value,STATE.settings.fontScale);
+      STATE.counts++;
       return;
     }
     if (U.collapse(unit.nodes.map(node => node.textContent).join('')) !== unit.text) {
@@ -322,131 +337,302 @@
       return;
     }
     insertTranslation(unit, translation);
-    unit.anchor.setAttribute('data-imt', '1');
   }
 
-  async function translateUnits(units, generation) {
+  function pageProgress() {
+    return {
+      done: STATE.units.size - STATE.pendingCount - STATE.failed.size,
+      failed: STATE.failed.size,
+      ...(STATE.usedFallbacks.size && {fallbacks:[...STATE.usedFallbacks]}),
+      compactHint: compact?.hiddenCount() || 0,
+      compactDirect: compact?.directCount() || 0,
+      compactPaired: compact?.pairedCount() || 0,
+      localLabels: STATE.localLabels,
+      protectedNames: STATE.protectedNames,
+      compactRevision: compact?.listRevision() || 0,
+      pending: STATE.pendingCount,
+      busy: STATE.on && (STATE.running || STATE.pending.size > 0)
+    };
+  }
+
+  function enqueue(unit, retry) {
+    let group = STATE.queue.get(unit.text);
+    if (!group) {
+      group = { checked: false, units: new Set() };
+      STATE.queue.set(unit.text, group);
+    }
+    if (retry) group.retry = retry;
+    group.units.add(unit);
+    STATE.pendingCount++;
+  }
+
+  function forget(unit) {
+    const { refNode, text, anchor } = unit;
+    STATE.units.delete(refNode);
+    STATE.failed.delete(unit);
+    const group = STATE.queue.get(text);
+    if (group?.units.delete(unit)) {
+      STATE.pendingCount--;
+      if (!group.units.size) STATE.queue.delete(text);
+    }
+    const siblings = STATE.anchors.get(anchor);
+    siblings.delete(unit);
+    if (!siblings.size) STATE.anchors.delete(anchor);
+    if (unit.termRoot) STATE.termGroups.get(unit.termRoot)?.delete(unit);
+    if (unit.localLabel) STATE.localLabels--;
+    if (unit.protectedName) STATE.protectedNames--;
+    if (unit.span || unit.label) STATE.counts--;
+    compact?.forget(unit);
+    unit.span?.remove();
+  }
+
+  function finishGroup(text, group, value) {
+    // A paragraph may have been removed and replaced while waiting for a reply.
+    if (STATE.queue.get(text) !== group) return;
+    STATE.queue.delete(text);
+    STATE.pendingCount -= group.units.size;
+    for (const unit of group.units) {
+      if (!unit.refNode.isConnected || !unit.anchor.contains(unit.refNode)) {
+        forget(unit);
+      } else if (!value) {
+        STATE.failed.add(unit);
+      } else {
+        applyResult(unit, value);
+      }
+    }
+  }
+
+  function prioritize() {
+    STATE.reprioritize = false;
+    const visible = [], rest = [], controls = [];
+    for (const entry of STATE.queue) {
+      let inViewport = false;
+      let controlOnly = true;
+      for (const unit of entry[1].units) {
+        if (unit.control) continue;
+        controlOnly = false;
+        const rect = unit.anchor.getBoundingClientRect();
+        unit.animateEntry = rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth;
+        if (unit.animateEntry) inViewport = true;
+      }
+      (controlOnly ? controls : inViewport ? visible : rest).push(entry);
+    }
+    STATE.queue = new Map(visible.concat(rest, controls));
+  }
+
+  async function drainQueue() {
+    if (STATE.running) {STATE.wake?.();return;}
+    if (!STATE.on || !STATE.queue.size) return;
+    STATE.running = true;
+    const generation = STATE.generation;
     const settings = STATE.settings;
     const config = NS.configForRequest(settings);
-    const message = (type, batch) => NS.bg({
-      type, config, target: settings.targetLang, texts: batch.map(unit => unit.text)
-    });
     const current = () => STATE.on && STATE.generation === generation;
-    const pending = [];
-
-    try {
-      for (let i = 0; i < units.length; i += 128) {
-        const batch = units.slice(i, i + 128);
-        const cached = await message('imt:cache-lookup', batch);
-        if (!current()) return;
-        if (!cached?.ok) throw new Error(cached?.error || '无法读取翻译缓存');
-        batch.forEach((unit, k) => {
-          if (cached.results[k]) {
-            applyResult(unit, cached.results[k]);
-            STATE.done++;
-          } else {
-            pending.push(unit);
-          }
-        });
-      }
-      for (let i = 0; i < pending.length;) {
-        // Bing translates individual paragraphs. Show the first reply immediately.
-        const size = config.provider === 'bing' ? (i === 0 && STATE.counts === 0 ? 1 : 3) : 12;
-        const batch = pending.slice(i, i + size);
-        pill('翻译中', STATE.done + '/' + STATE.total, 'busy');
-        const res = await message('imt:translate', batch);
-        if (!current()) return;
-        if (!res?.ok) throw new Error(res?.error || '翻译失败');
-        batch.forEach((unit, k) => applyResult(unit, res.results[k]));
-        STATE.done += batch.length;
-        i += batch.length;
-      }
-    } catch (err) {
-      if (current()) fail(err);
-      return;
+    // Bing accepts one text per request. Keep three independent slots busy
+    // and release a slot immediately when its own translation arrives.
+    const active=new Set();
+    async function translateOne(text,group){
+        active.add(group);
+        const progress=()=>pageProgress().done+'/'+STATE.units.size;
+        pill('翻译中',progress(),'busy');
+        const waiting=setTimeout(()=>{
+          if(current())pill('正在等待 Microsoft 翻译',progress(),'busy');
+        },1800);
+        let reply;
+        try{
+          reply=await NS.bg({type:'imt:translate',config,target:settings.targetLang,texts:[text]});
+        }catch{/* Only this paragraph failed. */}
+        finally{clearTimeout(waiting);}
+        if(!current())return;
+        if(reply?.ok && reply.provider && reply.provider!==config.provider)STATE.usedFallbacks.add(reply.provider);
+        finishGroup(text,group,reply?.ok && reply.results?.[0]);
+        compact?.flush();
+        pill('翻译中',progress(),'busy');
     }
-    if (STATE.done >= STATE.total) {
-      pill(STATE.counts > 0 ? '已翻译 ' + STATE.counts + ' 段' : '没有需要翻译的内容', '', 'ok');
-      NS.ui.hidePill(2200);
+    try {
+      while (current() && (STATE.queue.size || active.size)) {
+        if (STATE.reprioritize) prioritize();
+        let next;
+        for(const entry of STATE.queue)if(!active.has(entry[1])){next=entry;break;}
+        if(!next || active.size===3 || (active.size && next[1].retry?.pending)){
+          // A delayed full-page scan may add work while only one viewport
+          // request is in flight. Wake on either event, without polling.
+          await new Promise(resolve=>{STATE.wake=resolve;});
+          if(current())STATE.wake=null;
+          continue;
+        }
+        const first=next[1];
+        const lookup = !first.checked;
+        // A single uncached text probes recovery. Keep other retries behind the cooldown until it succeeds.
+        const probe = !lookup && first.retry?.pending === true;
+        if(!lookup && !probe && config.provider==='bing'){
+          const [text,group]=next;
+          translateOne(text,group).catch(()=>{
+            if(current())finishGroup(text,group,null);
+          }).finally(()=>{
+            active.delete(group);
+            if(current())STATE.wake?.();
+          });
+          continue;
+        }
+        const size = lookup ? 128 : probe ? 1 : 12;
+        const batch = [];
+        for (const entry of STATE.queue) {
+          if(active.has(entry[1]))continue;
+          if (entry[1].checked !== first.checked || batch.length === size) break;
+          if (!lookup && batch.length && entry[1].retry?.pending) break;
+          batch.push(entry);
+        }
+        const progress = pageProgress();
+        pill('翻译中', progress.done + '/' + STATE.units.size, 'busy');
+        let reply;
+        const waiting = lookup ? null : setTimeout(() => {
+          if (current()) {
+            const service = g.IMT_PROVIDERS.find(p => p.id === config.provider)?.label || '翻译服务';
+            pill('正在等待' + service, pageProgress().done + '/' + STATE.units.size, 'busy');
+          }
+        }, 1800);
+        try {
+          if (probe) first.retry.pending = false;
+          reply = await NS.bg({
+            type: lookup ? 'imt:cache-lookup' : 'imt:translate', config, target: settings.targetLang,
+            ...(probe && { manualRetry: true }),
+            texts: batch.map(([text]) => text)
+          });
+        } catch {
+          // A cache read failure can still be served by the normal translation path.
+          reply = null;
+        } finally {
+          clearTimeout(waiting);
+        }
+        if (!current()) return;
+        if (!lookup && reply?.ok && reply.provider) {
+          for(const id of reply.provider.split(','))if(id!==config.provider)STATE.usedFallbacks.add(id);
+        }
+        batch.forEach(([text, group], index) => {
+          const result = reply?.ok && reply.results?.[index];
+          if (!result && lookup) group.checked = true;
+          else finishGroup(text, group, result);
+        });
+        compact?.flush();
+      }
+    } finally {
+      if (current()) {
+        STATE.running = false;
+        if (STATE.failed.size) {
+          pill('网页文字 · ' + STATE.failed.size + ' 段翻译失败', '', 'err');
+          const reading=NS.comics?.state().imageBook;
+          NS.ui.toast('部分网页文字翻译失败', reading?'重试仅处理网页文字。翻译漫画请在图上开启「本书连译」。':'可重试失败段落，或在设置中检查翻译通道。', {
+            tone: 'err', actionLabel: '重试', duration: 9000, onAction: retryFailed
+          });
+          NS.ui.hidePill(9000);
+        } else {
+          const hint=compact?.hiddenCount() || compact?.directCount() ? ' · 窄处悬停查看对照' : '';
+          pill(STATE.counts > 0 ? '已翻译 ' + STATE.counts + ' 段'+hint : '没有需要翻译的内容', '', 'ok');
+          NS.ui.hidePill(2200);
+        }
+      }
     }
   }
 
-  function fail(err) {
-    const msg = String((err && err.message) || err);
-    pill('翻译失败', '', 'err');
-    NS.ui.hidePill(2600);
-    NS.ui.toast('翻译失败', '可在设置中测试或切换翻译通道。' + msg.slice(0, 120), {
-      tone: 'err',
-      actionLabel: '打开设置',
-      duration: 9000,
-      onAction: () => NS.bg({ type: 'imt:open-options' }).catch(() => {})
-    });
+  function retryFailed() {
+    const count = STATE.failed.size;
+    NS.ui.dismiss?.();
+    const retry = { pending: true };
+    for (const unit of STATE.failed) enqueue(unit, retry);
+    STATE.failed.clear();
+    STATE.reprioritize = true;
+    drainQueue();
+    return count;
   }
 
   /* ---------------- 扫描循环 ---------------- */
 
-  async function flushScan() {
+  function flushScan(preview = false) {
     if (!STATE.on) return;
-    if (STATE.scanning) {
-      STATE.rescan = true;
-      return;
-    }
-    const generation = STATE.generation;
-    STATE.scanning = true;
     styleCache = new WeakMap();
-    try {
-      const roots = STATE.pending.splice(0);
-      if (!roots.length) return;
-      const seen = new Set();
-      const units = [];
-      for (const root of new Set(roots)) {
-        for (const u of collectFrom(root)) {
-          if (seen.has(u.refNode)) continue;
-          seen.add(u.refNode);
-          units.push(u);
+    const scopes = new WeakMap();
+    const roots = STATE.pending;
+    for (const menu of STATE.changedMenus) {
+      const group=STATE.termGroups.get(menu);
+      if (!group?.size || !menu.isConnected) continue;
+      for (const unit of group) {
+        const value=NS.uiTerms.resolve(unit,STATE.settings,scopes);
+        if (unit.termValue!==value?.label) {
+          roots.add(unit.anchor);
+          forget(unit);
         }
       }
-      if (units.length) {
-        // Read geometry together before inserting translations. Finish viewport work
-        // before even looking up off-screen cache entries on a long article.
-        const visible = [], rest = [], controls = [];
-        for (const unit of units) {
-          if (unit.control) { controls.push(unit); continue; }
-          const rect = unit.anchor.getBoundingClientRect();
-          unit.animateEntry = rect.bottom > 0 && rect.top < innerHeight &&
-            rect.right > 0 && rect.left < innerWidth;
-          (unit.animateEntry ? visible : rest).push(unit);
+    }
+    STATE.changedMenus.clear();
+    STATE.pending = new Set();
+    for (const root of roots) {
+      for (const unit of collectFrom(root)) {
+        if (STATE.units.has(unit.refNode)) continue;
+        STATE.units.set(unit.refNode, unit);
+        if (!STATE.anchors.has(unit.anchor)) STATE.anchors.set(unit.anchor, new Set());
+        STATE.anchors.get(unit.anchor).add(unit);
+        // Resolve local UI text per occurrence, not per source string. The same
+        // word in an article or a different menu may have a different meaning.
+        const term=NS.uiTerms?.resolve(unit,STATE.settings,scopes);
+        if (unit.termRoot) {
+          unit.termValue=term?.label;
+          if (!STATE.termGroups.has(unit.termRoot)) STATE.termGroups.set(unit.termRoot,new Set());
+          STATE.termGroups.get(unit.termRoot).add(unit);
         }
-        STATE.total += units.length;
-        if (visible.length) await translateUnits(visible, generation);
-        if (STATE.on && STATE.generation === generation && (rest.length || controls.length)) {
-          await translateUnits(rest.concat(controls), generation);
-        }
+        if (term?.keep) {
+          unit.protectedName=true;
+          STATE.protectedNames++;
+        } else if (term) {
+          unit.localLabel=true;
+          STATE.localLabels++;
+          applyResult(unit,term.label);
+        } else enqueue(unit);
       }
-      else if (!emptyHintShown && STATE.counts === 0 && STATE.total === 0) {
-        emptyHintShown = true;
-        NS.ui.toast('没有找到可翻译的内容', '', { duration: 4000 });
-      }
-    } finally {
-      if (STATE.generation === generation) {
-        STATE.scanning = false;
-        if (STATE.rescan) {
-          STATE.rescan = false;
-          scheduleScan(document.body);
-        }
-      }
+    }
+    compact?.flush();
+    if (STATE.queue.size) {
+      STATE.reprioritize = true;
+      drainQueue();
+    } else if (!preview && STATE.units.size && !STATE.running) {
+      NS.ui.hidePill(0);
+    } else if (!preview && !emptyHintShown && !STATE.units.size) {
+      emptyHintShown = true;
+      NS.ui.hidePill(0);
+      NS.ui.toast('没有找到可翻译的内容', '', { duration: 4000 });
     }
   }
 
   function scheduleScan(root, delay = 60) {
     if (!STATE.on) return;
-    if (Array.isArray(root)) STATE.pending.push(...root);
-    else if (root) STATE.pending.push(root);
-    if (!STATE.pending.length) STATE.pending.push(document.body);
-    if (!scanTimer) scanTimer = setTimeout(() => {
+    if (root) STATE.pending.add(root);
+    if (!scanTimer && STATE.pending.size) scanTimer = setTimeout(() => {
       scanTimer = 0;
       flushScan();
     }, delay);
+  }
+
+  function onScroll() {
+    if (STATE.queue.size) STATE.reprioritize = true;
+  }
+
+  // Issue the first request from the reader's viewport before walking a long document.
+  function startScan() {
+    if (document.elementFromPoint) {
+      const roots = new Set();
+      for (let y = 20; y < innerHeight; y += 80) {
+        const el = document.elementFromPoint(innerWidth / 2, y);
+        const block = el && nearestBlock(el);
+        if (block?.matches('p,h1,h2,h3,h4,h5,h6,li,td,th,figcaption') && block.childElementCount < 32) {
+          roots.add(block);
+        }
+      }
+      if (roots.size) {
+        STATE.pending = roots;
+        flushScan(true);
+      }
+    }
+    scheduleScan(document.body, STATE.units.size ? 32 : 0);
   }
 
   /* ---------------- 开关 ---------------- */
@@ -458,50 +644,56 @@
     if (!STATE.settings) await NS.store.load();
     if (STATE.generation !== generation) return;
     STATE.settings = NS.store.value;
-    STATE.total = 0;
-    STATE.done = 0;
-    STATE.counts = 0;
-    STATE.pending = [];
     emptyHintShown = false;
-    document.documentElement.classList.add('imt-on', 'imt-style-' + (STATE.settings.style || 'muted'));
+    extraExclusions = STATE.settings.excludeSelectors?.trim() || '';
+    if (extraExclusions) {
+      try { document.body.matches(extraExclusions); } catch { extraExclusions = ''; }
+    }
+    const html = document.documentElement;
+    oldScale = html.style.getPropertyValue('--imt-scale');
+    oldPriority = html.style.getPropertyPriority('--imt-scale');
+    html.classList.add('imt-on', 'imt-style-' + (STATE.settings.style || 'muted'));
     applyScale();
     pill('开始翻译', '', 'busy');
 
+    compact?.start();
     STATE.observer = new MutationObserver(onMutations);
-    STATE.observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    STATE.observer.observe(document.body, {
+      childList: true, subtree: true, characterData: true,
+      attributeFilter: ['contenteditable', 'translate', 'data-imt-skip', 'hidden', 'aria-hidden', 'role','open','inert',
+        ...(compact ? ['class','style'] : [])]
+    });
     startUrlWatch();
-    scheduleScan(document.body, 0);
+    document.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    startScan();
   }
 
   function disable() {
     if (!STATE.on) return;
     STATE.on = false;
+    STATE.wake?.();STATE.wake=null;
+    STATE.usedFallbacks.clear();
     STATE.generation++;
-    STATE.scanning = false;
-    STATE.rescan = false;
-    STATE.pending = [];
+    STATE.running = false;
+    STATE.pending.clear();
+    STATE.changedMenus.clear();
     clearTimeout(scanTimer);
     scanTimer = 0;
+    document.removeEventListener('scroll', onScroll, true);
     if (STATE.observer) {
       STATE.observer.disconnect();
       STATE.observer = null;
     }
     stopUrlWatch();
-    document.documentElement.classList.remove('imt-on', 'imt-style-muted', 'imt-style-plain', 'imt-style-dashed', 'imt-style-gradual');
-    restoreDom();
+    compact?.stop();
+    concealed=new WeakSet();
+    inspected=new WeakSet();
+    const html = document.documentElement;
+    html.classList.remove('imt-on', 'imt-style-muted', 'imt-style-plain', 'imt-style-dashed', 'imt-style-gradual');
+    html.style.setProperty('--imt-scale', oldScale, oldPriority);
+    for (const unit of STATE.units.values()) forget(unit);
+    NS.ui.dismiss?.();
     NS.ui.hidePill(0);
-    STATE.total = 0;
-    STATE.done = 0;
-    STATE.counts = 0;
-  }
-
-  function restoreDom() {
-    document.querySelectorAll('[data-imt-label]').forEach(n => {
-      n.removeAttribute('data-imt-label');
-      n.removeAttribute('data-imt-label-before');
-    });
-    document.querySelectorAll('span.imt-trans').forEach((n) => n.remove());
-    document.querySelectorAll('[data-imt]').forEach((n) => n.removeAttribute('data-imt'));
   }
 
   function applyScale() {
@@ -509,28 +701,74 @@
     document.documentElement.style.setProperty('--imt-scale', String(scale));
   }
 
+  function changedMenu(node) {
+    if (!NS.uiTerms) return;
+    const menu=node.closest(NS.uiTerms.region);
+    if (!menu || !STATE.termGroups.get(menu)?.size) return;
+    STATE.changedMenus.add(menu);
+    // A pure removal may have no added nodes, but can change the meaning of a sibling.
+    if (!scanTimer) scanTimer=setTimeout(()=>{scanTimer=0;flushScan();},60);
+  }
+
   function onMutations(mutations) {
     if (!STATE.on) return;
-    const roots = [];
+    let removed = false;
+    const styled = new Set();
     for (const m of mutations) {
       const parent = m.target.nodeType === 3 ? m.target.parentElement : m.target;
-      if (parent?.closest(EXCLUDED)) continue;
-      const control = parent?.closest(CONTROL);
-      if (control) {
-        if (STATE.settings.translateButtons) roots.push(control);
+      if (m.type === 'attributes' && parent.isConnected) {
+        // Refresh layout only for nodes the scanner already knows. Do not
+        // requeue translations for animation frames, focus or theme changes.
+        let hiding=false;
+        if (m.attributeName==='class' || m.attributeName==='style') {
+          if (styled.has(parent) || !inspected.has(parent) && !concealed.has(parent)) continue;
+          styled.add(parent);
+          const st=getComputedStyle(parent);
+          const wasHidden=concealed.has(parent);
+          hiding=parent.matches(ASSISTIVE) || isHiddenStyle(st) || noTextInk(st,parent);
+          if (hiding===wasHidden) {
+            if (!hiding) compact?.refreshNode(parent);
+            continue;
+          }
+          if (hiding) concealed.add(parent);
+          else concealed.delete(parent);
+        }
+        changedMenu(parent);
+        // Web apps can switch a previously readable subtree into editor mode.
+        if (hiding || parent.matches(EXCLUDED) || m.attributeName==='open' && parent.tagName==='DETAILS' && !parent.open) {
+          for (const [anchor, units] of STATE.anchors) {
+            if (parent.contains(anchor) || anchor.contains(parent)) {
+              for (const unit of units) forget(unit);
+            }
+          }
+          if (m.attributeName==='open') scheduleScan(parent);
+        } else {
+          scheduleScan(parent);
+        }
         continue;
       }
-      if (!m.addedNodes || !m.addedNodes.length) continue;
-      for (const n of m.addedNodes) {
-        if (n.nodeType === 1) {
-          if (n.id === 'imt-ui-host' || n.classList.contains('imt-trans')) continue;
-          roots.push(n);
-        } else if (n.nodeType === 3 && n.data && n.data.trim()) {
-          roots.push(n);
-        }
+      if (!parent?.isConnected || parent.closest(EXCLUDED)) continue;
+      const added = [...m.addedNodes].filter(n => n.nodeType === 3 || (n.nodeType === 1 && !n.matches(EXCLUDED)));
+      const removedSource = [...m.removedNodes].some(n => n.nodeType === 3 || (n.nodeType === 1 && !n.matches(EXCLUDED)));
+      if (m.type !== 'characterData' && !added.length && !removedSource) continue;
+      changedMenu(parent);
+      if (removedSource) removed = true;
+      let owner = parent;
+      while (owner && !STATE.anchors.has(owner)) owner = owner.parentElement;
+      if (owner) {
+        for (const unit of STATE.anchors.get(owner)) forget(unit);
+        scheduleScan(owner);
+      } else if (m.type === 'characterData') {
+        scheduleScan(m.target);
+      } else {
+        for (const node of added) scheduleScan(node);
       }
     }
-    if (roots.length) scheduleScan(roots.length === 1 ? roots[0] : roots);
+    if (removed) {
+      for (const unit of STATE.units.values()) {
+        if (!unit.anchor.isConnected || !unit.anchor.contains(unit.refNode)) forget(unit);
+      }
+    }
   }
 
   function startUrlWatch() {
@@ -559,10 +797,12 @@
       ok: true,
       enabled: STATE.on,
       translated: STATE.counts,
+      pageProgress: pageProgress(),
+      ...(NS.comics?.state()||{}),
       targetLang: STATE.settings ? STATE.settings.targetLang : '',
       provider: STATE.settings ? STATE.settings.provider : '',
       host: U.host(),
-      videoPage: U.isYouTube() && (/^\/(watch|shorts)(\/|$)/.test(location.pathname)),
+      videoPage: U.isYouTube() && (/^\/(watch|shorts|embed)(\/|$)/.test(location.pathname)),
       isYouTube: U.isYouTube()
     };
   }
@@ -579,15 +819,28 @@
     rescan() {
       if (STATE.on) scheduleScan(document.body);
     },
-    onSettings(settings) {
-      const controlsChanged = STATE.settings?.translateButtons !== settings.translateButtons;
+    onSettings(settings, changes = {}) {
+      const previous = STATE.settings;
+      const restart = ['translateButtons', 'uiTerms', 'provider', 'allowFallback', 'targetLang', 'excludeSelectors']
+        .some(key => previous?.[key] !== settings[key]) ||
+        (settings.provider === 'openai' &&
+          (changes.imtModelKeyGeneration || changes.openaiKeyChanged ||
+            JSON.stringify(previous?.openai) !== JSON.stringify(settings.openai))) ||
+        (settings.provider === 'transmart' && changes.transmartClientKeyChanged);
       STATE.settings = settings;
-      if (STATE.on && controlsChanged) {
+      if (STATE.on && g.IMT_PAUSE_TRANSLATION?.(previous,settings,changes)) {
+        disable();
+        NS.ui.toast?.('翻译通道已变更','原任务已停止。需要时请重新开启翻译。',{duration:4200});
+        return;
+      }
+      if (STATE.on && restart) {
         disable();
         enable();
+        return;
       }
-      applyScale();
       if (STATE.on) {
+        applyScale();
+        compact?.resize(settings.fontScale);
         document.documentElement.classList.remove('imt-style-muted', 'imt-style-plain', 'imt-style-dashed', 'imt-style-gradual');
         document.documentElement.classList.add('imt-style-' + (settings.style || 'muted'));
       }
@@ -598,10 +851,25 @@
 
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (!msg || typeof msg.type !== 'string' || !msg.type.startsWith('imt:')) return;
+    if (NS.embeds && ['imt:get-state','imt:set-yt','imt:seek-caption'].includes(msg.type)) {
+      const routed=NS.embeds.route(msg,getState());
+      if (routed) {
+        routed.then(sendResponse,()=>sendResponse({ok:false,error:'无法连接内嵌播放器，请刷新网页。'}));
+        return true;
+      }
+    }
     switch (msg.type) {
+      case 'imt:set-images':
+        if(!NS.comics){sendResponse({ok:false});break;}
+        NS.comics.set(msg).then(sendResponse,()=>sendResponse({ok:false}));
+        return true;
+      case 'imt:get-compact': {
+        sendResponse(STATE.on && compact ? compact.list(Math.max(0,Number(msg.offset)||0),msg.query) : {rows:[],next:0});
+        break;
+      }
       case 'imt:get-state': {
         const s = getState();
-        if (NS.yt && NS.yt.getState) Object.assign(s, NS.yt.getState());
+        if (NS.yt && NS.yt.getState) Object.assign(s, NS.yt.getState(msg.review===true));
         sendResponse(s);
         break;
       }
@@ -609,10 +877,16 @@
         NS.page.toggle();
         sendResponse({ ok: true, enabled: STATE.on });
         break;
+      case 'imt:retry-page':
+        sendResponse({ ok: true, retried: retryFailed() });
+        break;
       case 'imt:set-page':
         if (msg.on) enable();
         else disable();
         sendResponse({ ok: true, enabled: STATE.on });
+        break;
+      case 'imt:seek-caption':
+        sendResponse({ok:!!NS.yt?.seekCaption(msg.id)});
         break;
       case 'imt:set-yt':
         if (NS.yt) sendResponse({ ok: true, enabled: NS.yt.toggle(msg.on) });
@@ -632,8 +906,8 @@
   (async function boot() {
     const settings = await NS.store.load();
     STATE.settings = settings;
-    NS.store.watch((next) => {
-      NS.page.onSettings(next);
+    NS.store.watch((next, changes) => {
+      NS.page.onSettings(next, changes);
     });
     const host = U.host();
     const auto = settings.autoTranslateAll || (Array.isArray(settings.autoSites) && settings.autoSites.includes(host));

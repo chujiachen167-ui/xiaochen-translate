@@ -2,9 +2,10 @@
 (() => {
   'use strict';
   const NS = globalThis.__IMT__;
-  const excluded = 'input,textarea,select,[role="textbox"],[contenteditable]:not([contenteditable="false"]),#movie_player,#imt-ui-host,[data-imt-skip]';
-  let host, root, button, card, output, retry, current, repositionFrame;
+  const excluded = 'input,textarea,select,[role="textbox"],[role="searchbox"],[role="combobox"],[contenteditable]:not([contenteditable="false"]),#movie_player,#imt-ui-host,[data-imt-skip]';
+  let host, root, button, card, output, retry, language, copy, manual, fallback, current, repositionFrame;
   let request = 0;
+  let copyTimer = 0;
   const inkName = 'imt-selection-sweep';
   let inkFrame = 0;
   let inkFinish = 0;
@@ -83,6 +84,7 @@
 
   function dismiss() {
     clearInk();
+    clearTimeout(copyTimer);
     request++;
     current = null;
     host?.remove();
@@ -90,20 +92,40 @@
     repositionFrame = 0;
   }
 
+  function closeCard() {
+    const previous = document.activeElement === host && current?.previousFocus;
+    dismiss();
+    if (previous?.isConnected) previous.focus({preventScroll:true});
+  }
+
+  // Collapse a clone at the moving edge. The union of every selected line
+  // can be several screens high, especially when the user drags upwards.
+  function focusRect({range, backwards}) {
+    const edge = range.cloneRange();
+    edge.collapse(backwards);
+    const rect = edge.getBoundingClientRect();
+    if (rect.height) return rect;
+    // A boundary between elements need not have a caret box.
+    const lines = range.getClientRects();
+    return lines[backwards ? 0 : lines.length - 1];
+  }
+
   function place() {
     if (!current || !host?.isConnected) return;
     const range = current.range;
-    if (!range.commonAncestorContainer.isConnected || current.url !== location.href) return dismiss();
-    const anchor = range.getBoundingClientRect();
-    if (!anchor.width || anchor.bottom < 0 || anchor.top > innerHeight) return dismiss();
+    if (range.collapsed || !range.commonAncestorContainer.isConnected || current.url !== location.href) return dismiss();
+    const anchor = focusRect(current);
+    if (!anchor || anchor.bottom < 0 || anchor.top > innerHeight || anchor.left > innerWidth || anchor.right < 0) return dismiss();
     const gap = 7;
     const below = innerHeight - anchor.bottom - 2 * gap;
     const above = anchor.top - 2 * gap;
     const height = host.offsetHeight;
-    const useBelow = below >= height || (above < height && below >= above);
+    const useBelow = above < height ? below >= above : !current.backwards && below >= height;
     const y = useBelow ? anchor.bottom + gap : anchor.top - height - gap;
+    const width = host.offsetWidth;
+    const x = current.backwards ? anchor.left - width : anchor.right;
     host.style.top = Math.max(gap, Math.min(innerHeight - height - gap, y)) + 'px';
-    host.style.left = Math.max(gap, Math.min(innerWidth - host.offsetWidth - gap, anchor.left)) + 'px';
+    host.style.left = Math.max(gap, Math.min(innerWidth - width - gap, x)) + 'px';
   }
 
   function queuePlace() {
@@ -120,13 +142,20 @@
     root = host.attachShadow({mode:'closed'});
     root.innerHTML = `<style>
       *{box-sizing:border-box} [hidden]{display:none!important}
-      button,section{font:14px/1.5 system-ui,"Microsoft YaHei",sans-serif;color:#211f1a;letter-spacing:normal}
-      button{cursor:pointer} button:focus-visible{outline:3px solid #886913;outline-offset:1px}
+      button,section,select{font:14px/1.5 system-ui,"Microsoft YaHei",sans-serif;color:#211f1a;letter-spacing:normal}
+      button,select{cursor:pointer} :focus-visible{outline:3px solid #886913;outline-offset:1px}
       #translate{border:1px solid #d7c75e;background:#fff098;padding:4px 12px;border-radius:16px;font-weight:650;box-shadow:0 2px 9px #25201525}
-      section{width:min(330px,calc(100vw - 14px));max-height:min(45vh,300px);overflow:auto;overscroll-behavior:contain;
+      section{display:flex;flex-direction:column;width:min(330px,calc(100vw - 14px));max-height:min(55vh,360px);overflow:auto;
         border:1px solid #d7d0bf;border-radius:14px;background:#fffdf6;box-shadow:0 5px 20px #29231229;padding:10px 14px 13px;text-align:start}
-      header{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#665f50}
-      #close,#retry{border:0;background:transparent;color:inherit;padding:3px 6px} #close{font-size:19px;line-height:1}
+      header{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;color:#665f50}
+      label{display:flex;align-items:center;gap:6px;margin-inline-end:auto}
+      select,#copy,#retry,#close{border:0;background:transparent;border-radius:7px;padding:4px 6px;font-size:13px}
+      select{background:#f3eedf;max-width:120px}
+      #copy,#retry{background:#fff098;font-weight:600;min-width:68px} #retry{align-self:start;margin-top:8px}
+      #close{font-size:20px;line-height:1}
+      #close:hover,select:hover{background:#eee5d2} #copy:hover,#retry:hover,#translate:hover{background:#ffe76b}
+      #manual,#fallback{font-size:12px;color:#794016;margin-top:5px}
+      #fallback{color:#665f50}
       .loading{display:inline-flex;align-items:center;gap:6px;min-height:24px;color:#473b2c}
       .thinking{width:42px;height:42px;flex:none;overflow:visible}
       .thinking .face,.thinking .gaze,.thinking .hand,.thinking .question{transform-box:fill-box;transform-origin:center}
@@ -149,8 +178,8 @@
       }
       @keyframes imt-fall{from{opacity:0;transform:translateY(-8px)}75%{transform:translateY(1px)}to{opacity:1;transform:none}}
       @keyframes imt-bounce{0%,35%{transform:translateY(-5px);opacity:.45}53%{transform:translateY(1px);opacity:1}67%{transform:translateY(-1px)}80%,100%{transform:none;opacity:1}}
-      #retry{text-decoration:underline} p{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
-    </style><button id="translate" type="button">译选文</button>
+      p{margin:8px 0 0;overflow:auto;min-height:1.5em;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;line-height:1.65}
+    </style><button id="translate" type="button" title="译选文（Tab 聚焦，Enter 翻译）">译选文</button>
     <template id="thinking-sticker">
       <svg class="thinking" viewBox="0 0 68 64" aria-hidden="true" focusable="false">
         <g class="face" stroke-linejoin="round" stroke-linecap="round">
@@ -175,18 +204,50 @@
         </g>
       </svg>
     </template>
-    <section hidden aria-label="选文翻译"><header><span id="language"></span><button id="close" aria-label="收起译文" title="收起（Esc）">×</button></header>
-    <p id="result" role="status" dir="auto"></p><button id="retry" hidden>重试</button></section>`;
+    <section hidden aria-label="选文翻译"><header>
+      <label>仅本句<select id="language" aria-label="仅更改本次选文的目标语言" title="切换语言后仅重译本次选文"></select></label>
+      <button id="copy" aria-live="polite" hidden>复制译文</button>
+      <button id="close" aria-label="收起译文" title="收起（Esc）">×</button>
+    </header>
+    <span id="manual" role="status" hidden>请手动选中译文，按 Ctrl+C 或 ⌘C 复制。</span>
+    <p id="result" role="status" dir="auto"></p>
+    <span id="fallback" role="status" hidden></span>
+    <button id="retry" hidden>重试</button></section>`;
     button = root.querySelector('#translate');
     card = root.querySelector('section');
     output = root.querySelector('#result');
     retry = root.querySelector('#retry');
+    copy = root.querySelector('#copy');
+    manual = root.querySelector('#manual');
+    fallback = root.querySelector('#fallback');
+    language = root.querySelector('#language');
+    for (const {code, label} of IMT_LANGUAGES) language.add(new Option(label, code));
     for (const control of root.querySelectorAll('button')) {
       control.addEventListener('mousedown', event => event.preventDefault());
     }
     button.addEventListener('click', translate);
     retry.addEventListener('click', translate);
-    root.querySelector('#close').addEventListener('click', dismiss);
+    copy.addEventListener('click', copyTranslation);
+    language.addEventListener('change', translate);
+    root.querySelector('#close').addEventListener('click', closeCard);
+  }
+
+  async function copyTranslation() {
+    if (!current || copy.hidden) return;
+    const ticket = request;
+    try {
+      await navigator.clipboard.writeText(output.textContent);
+      if (ticket !== request) return;
+      manual.hidden = true;
+      copy.textContent = '已复制';
+      clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => { copy.textContent = '复制译文'; }, 1600);
+    } catch {
+      if (ticket !== request) return;
+      copy.textContent = '复制译文';
+      manual.hidden = false;
+    }
+    place();
   }
 
   function showLoading() {
@@ -208,23 +269,44 @@
     output.replaceChildren(row);
   }
 
-  async function translate() {
-    if (!current) return;
+  async function translate(event) {
+    if (!current || !isAllowed(current.range)) return dismiss();
     const ticket = ++request;
+    const manualRetry = event?.currentTarget === retry;
     const {text} = current;
+    const keyboard = root.activeElement === button || root.activeElement === retry;
+    if (card.hidden) language.value = NS.store.value?.targetLang || '';
     button.hidden = true;
     card.hidden = false;
     retry.hidden = true;
+    clearTimeout(copyTimer);
+    copy.textContent = '复制译文';
+    copy.hidden = manual.hidden = fallback.hidden = true;
+    output.removeAttribute('lang');
     showLoading();
     place();
+    if (keyboard && current) language.focus({preventScroll:true});
     try {
       const settings = NS.store.value || await NS.store.load();
       if (ticket !== request) return;
-      root.querySelector('#language').textContent = IMT_LANG_LABEL(settings.targetLang);
-      const result = await NS.bg({type:'imt:translate', texts:[text], target:settings.targetLang, config:NS.configForRequest(settings)});
+      if (settings.selectionTranslate === false || current.url !== location.href) return dismiss();
+      if (!language.value) language.value = settings.targetLang;
+      const target = language.value || settings.targetLang;
+      const config = NS.configForRequest({...settings, targetLang:target});
+      const result = await NS.bg({type:'imt:translate', texts:[text], target, config,
+        ...(manualRetry && {manualRetry:true})});
       if (ticket !== request) return;
-      if (!result?.ok || !result.results?.[0]) throw new Error('empty');
+      if (!result?.ok || !result.results?.[0]?.trim()) throw new Error('empty');
+      output.lang = target;
       output.textContent = result.results[0];
+      copy.hidden = false;
+      if (result.provider && result.provider !== settings.provider) {
+        const provider = IMT_PROVIDERS.find(item => item.id === result.provider);
+        if (provider || result.provider === 'google') {
+          fallback.textContent = '本次使用备用通道 · ' + (provider?.label || 'Google 翻译');
+          fallback.hidden = false;
+        }
+      }
     } catch {
       if (ticket !== request) return;
       output.textContent = '暂时没有收到译文。可重试，或在插件面板切换翻译通道。';
@@ -233,26 +315,41 @@
     place();
   }
 
+  function isAllowed(range) {
+    if (range.collapsed || !range.commonAncestorContainer.isConnected || document.designMode === 'on') return false;
+    const parent = node => node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+    if (parent(range.startContainer)?.closest(excluded) || parent(range.endContainer)?.closest(excluded)) return false;
+    // Both ends may be ordinary text even when the selection spans an editor.
+    // Prune unselected subtrees before inspecting their contents.
+    const ancestor = range.commonAncestorContainer;
+    if (ancestor.nodeType === Node.TEXT_NODE) return true;
+    const walker = document.createTreeWalker(ancestor, NodeFilter.SHOW_ELEMENT, {
+      acceptNode(node) {
+        if (!range.intersectsNode(node)) return NodeFilter.FILTER_REJECT;
+        return node.matches(excluded) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+      }
+    });
+    return !walker.nextNode();
+  }
+
   function selectionFinished(event) {
     if (event.composedPath().includes(host)) return;
     if (event.type === 'keyup' && !event.shiftKey && event.key !== 'Shift' &&
         !((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a')) return;
     if (event.type === 'pointerup' && event.button !== 0) return;
     const selection = getSelection();
-    if (NS.store.value?.selectionTranslate === false || !selection?.rangeCount || selection.isCollapsed) return dismiss();
+    if (NS.store.value?.selectionTranslate === false || selection?.rangeCount !== 1 || selection.isCollapsed) return dismiss();
     const range = selection.getRangeAt(0);
-    const parent = node => node.nodeType === 1 ? node : node.parentElement;
-    if (parent(range.startContainer)?.closest(excluded) || parent(range.endContainer)?.closest(excluded) ||
-        document.activeElement?.matches('input,textarea,[contenteditable="true"]')) return dismiss();
+    if (document.activeElement?.closest(excluded) || !isAllowed(range)) return dismiss();
     const text = NS.util.collapse(selection.toString());
     if (!text || text.length > 5000) return dismiss();
     dismiss();
     ensure();
-    current = {range:range.cloneRange(), text, url:location.href};
+    const backwards = selection.focusNode === range.startContainer && selection.focusOffset === range.startOffset;
+    current = {range:range.cloneRange(), text, backwards, url:location.href, previousFocus:document.activeElement};
     beginInk(current.range);
     button.hidden = false;
     card.hidden = true;
-    root.querySelector('#language').textContent = '';
     document.documentElement.append(host);
     place();
   }
@@ -265,7 +362,7 @@
   document.addEventListener('selectionchange', () => {
     if (!document.documentElement.hasAttribute('data-imt-selection')) return;
     if (!getSelection()?.isCollapsed) return;
-    if (current && card?.hidden) dismiss();
+    if (current && card?.hidden && document.activeElement !== host) dismiss();
     else clearInk();
   });
   document.addEventListener('pointerup', selectionFinished);
@@ -274,13 +371,20 @@
     if ((current || document.documentElement.hasAttribute('data-imt-selection')) && !event.composedPath().includes(host)) dismiss();
   }, true);
   document.addEventListener('keydown', event => {
-    if (current && event.key === 'Escape') dismiss();
-  }, true);
+    if (!current || event.isComposing || event.defaultPrevented) return;
+    if (event.key === 'Escape') return closeCard();
+    if (event.key !== 'Tab' || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey ||
+        event.composedPath().includes(host) || document.activeElement !== current.previousFocus) return;
+    // Focus only. Native Enter/Space on the button remains the explicit opt-in.
+    event.preventDefault();
+    (card.hidden ? button : language).focus({preventScroll:true});
+  });
   window.addEventListener('scroll', queuePlace, {passive:true, capture:true});
   window.addEventListener('resize', queuePlace, {passive:true});
   window.addEventListener('pagehide', dismiss);
   NS.store.watch((_settings, changes) => {
     if ('selectionPalette' in changes && document.documentElement.hasAttribute('data-imt-selection')) applySelectionPalette();
-    if ('selectionTranslate' in changes || 'targetLang' in changes || 'provider' in changes || 'openai' in changes) dismiss();
+    if (['selectionTranslate','targetLang','provider','openai','allowFallback','transmartClientKeyChanged']
+        .some(key => key in changes)) dismiss();
   });
 })();

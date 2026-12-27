@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Workspace settings</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#202830;background:#fff;font:14px/1.5 "Segoe UI",Arial,sans-serif}
+header{padding:0 4%;height:58px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #dbe1e7;background:#f6f8fa}
+header strong{font-weight:600}header strong i{display:inline-block;width:16px;height:16px;vertical-align:-3px;margin-right:8px;background:#2256ac;border-radius:5px}
+button,summary,input{font:inherit;color:inherit}button,a,summary{cursor:pointer}
+[role=toolbar]{display:flex;gap:8px;align-items:center}
+[role=toolbar] button,.mini{font-weight:600;font-size:13px;border:1px solid #d4dae0;height:30px;padding:0 10px;border-radius:7px;background:#fff;white-space:nowrap}
+#save{width:64px} #tools{width:134px;text-align:left}
+main{max-width:1180px;padding:30px 34px;margin:0 auto;display:grid;grid-template-columns:var(--rail,266px) minmax(0,1fr);gap:36px}
+nav{min-width:0}nav div.head{font-size:12px;font-weight:600;margin:13px 8px 4px;color:#636f7d}
+nav a,nav button,nav summary{
+ display:grid;position:relative;width:100%;grid-template-columns:17px minmax(0,1fr) 16px;gap:8px;
+ padding:8px 12px;line-height:20px;text-decoration:none;color:#26303c;background:none;text-align:left;
+ border:0;align-items:center;border-radius:7px;min-height:36px
+}
+nav a:first-child{background:#eef1f5;font-weight:600}
+nav a:hover,nav button:hover,summary:hover{background:#f4f6f9}
+nav .ico{width:16px;position:absolute;left:12px;top:10px;line-height:16px;color:#617082;text-align:center}
+nav .title{grid-area:1 / 2;min-width:0}
+nav summary::after,nav button::after{content:"";display:block;grid-area:1 / 3;width:7px;height:7px;justify-self:center;transform:rotate(45deg);border:solid #586475;border-width:0 1.4px 1.4px 0}
+nav .end{grid-area:1 / 3}
+hr{border:0;border-bottom:1px solid #dbe1e7;margin:10px 0}
+article{min-width:0}
+h1,h2{font-size:23px;font-weight:500;border-bottom:1px solid #dbe1e7;margin:0 0 15px;padding-bottom:7px}
+h2{margin-top:30px}h3{margin:14px 0 6px;font-size:14px}
+label{cursor:pointer} .check{display:grid;grid-template-columns:17px 1fr;gap:9px;position:relative;margin:14px 0}
+.check input{margin:4px 0;width:14px;height:14px}
+.check label{display:block;font-weight:600}.check p,p{margin:4px 0 10px;font-size:14px;color:#4f5b68}
+.check p a{color:#065fcb}
+.spinner{display:block;width:16px;height:0;line-height:0;overflow:visible}
+.spinner .state{font-size:0}
+.box{border:1px solid #d8dfe5;border-radius:9px;padding:4px 18px}
+#alias{width:220px;padding:6px 10px;margin-right:8px;border:1px solid #d8dfe5;background:#f6f8fa;border-radius:6px}
+#micro{width:148px;display:flex;gap:4px;align-items:center;margin-top:12px}
+#micro>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pinned{height:26px;line-height:26px;overflow:hidden;margin:6px 0}
+table{width:100%;table-layout:fixed;text-align:left;border-collapse:collapse}
+td,th{padding:7px 12px;border:1px solid #dbe1e7}th{background:#f6f8fa;font-weight:600}
+#narrow{width:96px}
+#flat{display:contents}
+.clip{width:1px;height:1px;overflow:hidden;position:relative}
+#hiddenText{width:0;height:0;overflow:clip}
+#virtual{margin-top:20px;display:grid;grid-template-columns:1fr auto;align-items:center;padding:12px;border-radius:8px;background:#eff4fc}
+@media (max-width:850px){main{grid-template-columns:var(--rail,210px) minmax(0,1fr);gap:16px;padding:20px} #alias{width:128px} }
+@media (max-width:600px){main{grid-template-columns:minmax(0,1fr)}header strong{display:none}nav{width:var(--rail,100%)}}
+</style>
+<header><strong translate="no"><i></i>Atlas &nbsp; / &nbsp; Workspace</strong><div role="toolbar"><button id="tools" data-check>Tools</button><button id="save" data-check>Save</button></div></header>
+<main>
+<nav aria-label="Sidebar" id="rail">
+<a data-check href="#settings" id="general"><span class="ico" aria-hidden="true">⚙</span><span class="title">General</span></a>
+<hr>
+<div class="head">Access</div>
+<a data-check id="team" href="#team"><span class="ico" aria-hidden="true">◎</span><span class="title">Collaborators</span></a>
+<button data-check id="moderate"><span class="ico" aria-hidden="true">◫</span><span class="title">Moderation</span></button>
+<hr><div class="head">Code and automation</div>
+<button data-check id="policy"><span class="ico" aria-hidden="true">◧</span><span class="title">Rulesets</span></button>
+<a data-check id="branches" href="#branch"><span class="ico" aria-hidden="true">⑂</span><span class="title">Branches</span></a>
+<button data-check id="runs"><span class="ico" aria-hidden="true">▷</span><span class="title">Actions</span></button>
+<details><summary data-check id="plan"><span class="ico" aria-hidden="true">⊞</span><span class="title">Planning</span></summary><p>Closed detail body</p></details>
+<button data-check id="secrets"><span class="ico" aria-hidden="true">⚿</span><span class="title">Secrets and variables</span></button>
+<a data-check id="pages" href="#pages"><span class="ico" aria-hidden="true">▤</span><span class="title">Pages</span></a>
+<hr><div class="head">Integrations</div>
+<button data-check id="flatParent"><span id="flat"><span class="ico" aria-hidden="true">⊕</span><span class="title">Applications</span></span></button>
+</nav>
+<article>
+<h1 id="settings">General</h1>
+<form>
+<h3>Repository name</h3>
+<input id="alias" type="text" value="my-notes"><button id="rename" type="button" class="mini">Rename</button>
+<div class="check"><input id="template" type="checkbox"><div><label for="template">Template repository</label>
+<span class="spinner" role="status"><span class="state">Loading</span></span>
+<p id="explain">Other teams can start a project from this template. <a href="#help">Learn more about templates.</a></p></div></div>
+<h2>Features</h2>
+<div class="box">
+<div class="check"><input id="docs" type="checkbox" checked><div><label for="docs">Wikis</label>
+<span class="spinner"><span class="state">Loading</span></span><p>Keep documentation for your project in one place.</p></div></div>
+<div class="check"><input id="limit" type="checkbox" checked><div><label for="limit">Restrict editing to collaborators only</label>
+<span class="spinner" aria-live="polite"><span class="state">Loading</span></span><p>Everyone can read public pages. Only members can edit them.</p></div></div>
+</div></form>
+<h2>Environments</h2>
+<table><thead><tr><th>Name</th><th>Access level</th><th id="narrow">Region</th></tr></thead>
+<tbody><tr><td>Production</td><td>Restricted</td><td id="east">East</td></tr></tbody></table>
+<div id="virtual"><div role="row"><span id="live" role="gridcell">Owner</span></div><button id="invite" class="mini">Invite</button></div>
+<div id="micro"><span>Download updates</span><button class="mini">Go</button></div>
+<div id="pinned">Fixed height help text</div>
+<div class="clip">Invisible clipped status</div>
+<div id="hiddenText">Hidden pixel</div>
+<span style="display:none">Do not send</span>
+<span style="clip-path:inset(50%);position:absolute;width:1px;height:1px">Screen reader only</span>
+<div hidden><span>Private detail</span></div>
+<div contenteditable="true">Editable text</div>
+<p id="prose">Loading data in small batches can improve performance.</p>
+</article></main></html>

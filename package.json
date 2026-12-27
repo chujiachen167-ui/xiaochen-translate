@@ -1,16 +1,25 @@
 {
   "name": "immersive-translate-local",
-  "version": "1.20.0",
+  "version": "1.0.0",
   "private": true,
+  "type": "module",
   "license": "SEE LICENSE IN LICENSE",
-  "description": "超好用的翻译插件·小辰制作 —— 双语网页翻译 + YouTube 双语字幕",
+  "description": "超好用的翻译插件·小辰制作 —— 网页与字幕双语阅读、文件翻译",
   "scripts": {
+    "check": "node test/engine-routing.mjs && node test/cache-accounting.mjs && node test/scheduler.mjs && node test/reading-viewport.mjs && node test/page-live.mjs && node test/repeat-toggle.mjs && node test/selection.mjs && node test/caption-navigation.mjs && node test/caption-rolling.mjs && node test/caption-and-controls.mjs && node test/cue-coverage.mjs && node test/settings-and-popup.mjs && node test/quick.mjs && node test/reader-document.mjs && node test/reader-epub.mjs && node test/reader-subtitles.mjs && node test/reader-player.mjs",
+    "check:comics": "node test/reading-session.mjs && node test/comic-retry-state.mjs && node test/comic-browser.mjs && node test/comic-turns.mjs && node test/comic-small.mjs && node test/comic-retry.mjs",
+    "check:routing": "node test/provider-visibility.mjs",
+    "check:embeds": "node test/caption-embedded.mjs",
+    "check:captions": "node test/caption-rolling.mjs && node test/caption-browser.mjs",
+    "check:layout": "node test/dense-layout-browser.mjs",
+    "check:reader": "node test/reader-pdf.mjs && node test/reader-pdf-export.mjs && node test/reader-image.mjs && node test/reader-journey.mjs && node test/reader-player-browser.mjs && node test/quick-browser.mjs",
     "test": "node test/run-tests.mjs",
     "smoke": "node test/smoke.mjs https://en.wikipedia.org/wiki/Sleep https://developer.mozilla.org/en-US/docs/Web/JavaScript https://www.theverge.com/",
     "yt": "node test/yt-real.mjs",
     "pack": "powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1"
   },
   "devDependencies": {
-    "jsdom": "26.1.0"
+    "jsdom": "26.1.0",
+    "playwright-core": "1.66.0"
   }
 }

@@ -13,7 +13,7 @@ const stub = `window.subtitleClicks=0;
 Object.assign(window.chrome||=( {} ), {
  storage:{sync:{get:async()=>({}),set:async()=>{}},local:{get:async()=>({}),set:async()=>{}}},
  tabs:{query:async()=>[{id:1,url:'https://www.youtube.com/watch?v=fixture'}],
- sendMessage:(id,msg,cb)=>{if(msg.type==='imt:set-yt')subtitleClicks++;
+ sendMessage:(id,msg,options,cb)=>{cb=cb||options;if(msg.type==='imt:set-yt')subtitleClicks++;
  cb({ok:true,isYouTube:true,ytEnabled:true,ytWanted:true,ytDelivery:{delayMs:147,provider:'bing'}})}},
  commands:{getAll:async()=>[]},runtime:{sendMessage:(msg,cb)=>cb({ok:true,count:2132,bytes:313344})}
 });`;

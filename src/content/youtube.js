@@ -18,6 +18,7 @@
     video: null, url: '', captionNode: null, captionObserver: null, playerObserver: null,
     resizeObserver: null, ccTried: false, lastDelivery: null, track: null,
     resourceCues: [], resourceConfirmed: false, stopResources: null, session: null,
+    lastDom: '', staleDom: '', staleTrackCue: null, timeline: null,
     hideTimer: 0, clockTimer: 0, classObserver: null, ccButton: null, wasAd: false
   };
 
@@ -31,14 +32,8 @@
 
   /* ---------------- 覆盖层 ---------------- */
 
-  function ensureOverlay() {
-    const player = document.querySelector('#movie_player');
-    if (!player) return null;
+  function ensureOverlay(player) {
     STATE.player = player;
-
-    if (STATE.overlay && STATE.overlay.isConnected && player.contains(STATE.overlay)) {
-      return STATE.overlay;
-    }
 
     const cs = getComputedStyle(player);
     if (cs.position === 'static') player.style.position = 'relative';
@@ -76,66 +71,109 @@
   function readCaption() {
     const container = STATE.captionNode;
     if (!container) return '';
-    const segs = container.querySelectorAll('.ytp-caption-segment');
-    const lines = [];
-    for (const seg of segs) {
-      if (seg.offsetParent === null) continue;
-      const t = U.collapse(seg.textContent);
-      if (!t) continue;
-      if (lines[lines.length - 1] !== t) lines.push(t);
+    const parts=[];
+    for (const seg of container.querySelectorAll('.ytp-caption-segment')) {
+      if (seg.offsetParent===null) continue;
+      const t=U.collapse(seg.textContent);
+      // Consecutive identical words are valid speech. Preserve punctuation and CJK joins.
+      if (t) parts.push(t);
     }
-    return lines.join(' ');
+    return U.collapse(parts.join(' ')).replace(/\s+([,.;:!?'’。，、！？：；])/gu,'$1')
+      .replace(/(?<=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]) (?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])/gu,'');
   }
 
-  function swapText(el, text) {
-    if (!el || el.textContent === text) return;
-    el.textContent = text;
-    if (text && el.animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      el.animate([{opacity: 0.7}, {opacity: 1}], {duration: 90, easing: 'ease-out'});
-    }
+  function swapText(el,text) {
+    if (el && el.textContent!==text) el.textContent=text;
   }
 
+  // Only keep a partial translation across a real boundary. "can" → "cannot"
+  // and "Line 1" → "Line 10" must not reuse the shorter translation.
+  const cjk=/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+  function extendsLine(short,long) {
+    if (!short || long.length<=short.length || !long.startsWith(short)) return false;
+    const boundary=long[short.length];
+    return /[\s,.;:!?，。！？、：；…]/u.test(boundary) || cjk.test(boundary) || cjk.test(short.at(-1));
+  }
+
+  // Captions can contain the previous line (sometimes just its tail) followed by
+  // the first words of the current cue. Both pieces must match this same timeline.
+  function comparable(text) {
+    return text.normalize('NFKC').toLowerCase().replace(/[’‘]/g,"'")
+      .replace(/[,.;:!?…。，、！？：；]/gu,'').replace(/\s+/g,' ').trim();
+  }
+
+  function matchesCue(dom,cues,index,confirmed) {
+    if (!dom || !cues[index]) return false;
+    const full=comparable(cueText(cues[index]));
+    const visible=comparable(dom);
+    if (!full || !visible) return dom===cueText(cues[index]);
+    const fits=t=>t===full || ((confirmed || t.length>=4 || (cjk.test(t) && t.length>=2)) && extendsLine(t,full));
+    if (fits(visible)) return true;
+    if (!index) return false;
+    const previous=comparable(cueText(cues[index-1]));
+    for (let i=0;i<visible.length;i++) {
+      if (visible[i]!==' ' && !cjk.test(visible[i])) continue;
+      const left=visible.slice(0,i).trimEnd();
+      if (!left || !(previous===left || previous.endsWith(' '+left) ||
+            (cjk.test(left[0]) && previous.endsWith(left)))) continue;
+      const tail=visible.slice(i).trimStart();
+      if (tail && (tail===full || extendsLine(tail,full))) return true;
+    }
+    return false;
+  }
+
+  let rowId=0;
   function freshSession() {
     return {cache:new Map(), speculativeFailures:new Set(), jobs:new Map(), urgent:new Set(), ahead:new Set(), running:0, speculating:false,
-      observed:0, shown:0, missed:0, translated:0, failed:0, active:null, timers:new Set()};
+      observed:0, shown:0, partial:0, missed:0, translated:0, failed:0, active:null, review:[], timers:new Set()};
   }
 
-  function reset() {
+  function reset(keepCache = false) {
     for (const timer of STATE.session?.timers || []) clearTimeout(timer);
+    const cache = keepCache && STATE.session?.cache;
     STATE.session=freshSession();
+    if (cache) STATE.session.cache = cache;
     STATE.lastDelivery=null;
+    STATE.timeline=null;
     clearTimeout(STATE.hideTimer);
+    STATE.hideTimer=0;
     clearTimeout(STATE.clockTimer);
-    STATE.overlay?.classList.remove('imt-yt-show','imt-yt-empty');
+    STATE.overlay?.classList.remove('imt-yt-show','imt-yt-empty','imt-yt-partial');
     if (STATE.srcEl) STATE.srcEl.textContent='';
     if (STATE.dstEl) STATE.dstEl.textContent='';
   }
 
-  function show(row,result,cached) {
-    const session=STATE.session;
-    if (row!==session.active || row.shown || (Number.isFinite(row.end) && STATE.video?.currentTime>=row.end)) return;
-    row.shown=true;
-    session.shown++;
+  function show(row,source,result,cached) {
+    const s=STATE.session;
+    if (row!==s.active || row.shown || (Number.isFinite(row.end) && STATE.video?.currentTime>=row.end)) return;
+    const complete=source===row.text;
+    // A reply to a shorter prefix is useful while speech continues. Never regress
+    // to fewer words, replace a correction or paint over a different sentence.
+    if (!complete && (!row.growing || !extendsLine(source,row.text) || source.length<=row.painted.length)) return;
+    if (complete) { row.shown=true; s.shown++; }
+    row.painted=source;
+    row.preview=result.text;
     swapText(STATE.srcEl,row.text);
     swapText(STATE.dstEl,result.text);
     STATE.overlay.classList.toggle('imt-yt-empty',row.text===result.text);
+    STATE.overlay.classList.toggle('imt-yt-partial',!complete);
     STATE.overlay.classList.add('imt-yt-show');
     STATE.lastDelivery={provider:result.provider,cached,delayMs:Math.round(performance.now()-row.at)};
-
   }
 
-  function finishRow(row,result,cached) {
-    row.translation=result.text;
-    STATE.session.translated++;
-
-    show(row,result,cached);
+  function finishRow(row,source,result,cached) {
+    if (row.text===source && !row.translated) {
+      row.translated=true;
+      STATE.session.translated++;
+    }
+    show(row,source,result,cached);
   }
 
-  function enqueue(text,row) {
+  function enqueue(text,row,behindPlayback=false) {
     const s=STATE.session;
     const hit=s.cache.get(text);
     if (hit) {
-      if (row) finishRow(row,hit,true);
+      if (row) finishRow(row,text,hit,true);
       return;
     }
     if (!row && s.speculativeFailures.has(text)) return;
@@ -143,11 +181,11 @@
     if (!job) {
       job={text,rows:[],attempt:0,pending:false};
       s.jobs.set(text,job);
-      (row?s.urgent:s.ahead).add(job);
+      (row && !behindPlayback?s.urgent:s.ahead).add(job);
     }
     if (row) {
       job.rows.push(row);
-      if (!job.pending) { s.ahead.delete(job); s.urgent.add(job); }
+      if (!behindPlayback && !job.pending) { s.ahead.delete(job); s.urgent.add(job); }
     }
   }
 
@@ -169,14 +207,20 @@
         const result={text,provider:response.provider||settings().provider};
         s.cache.set(job.text,result);
         s.jobs.delete(job.text);
-        for (const row of job.rows) finishRow(row,result,response.cached===batch.length);
+        for (const row of job.rows) finishRow(row,job.text,result,response.cached===batch.length);
         return;
       }
       if (!job.rows.length) { s.speculativeFailures.add(job.text);s.jobs.delete(job.text); return; }
-      if (++job.attempt < 3) {
+      // Preserve the live slot on failure of a delayed, already expired revision.
+      const expired=speculative && !job.rows.includes(s.active);
+      job.rows=job.rows.filter(row=>row.text===job.text);
+      if (!job.rows.length) { s.jobs.delete(job.text); return; }
+      if (!expired && ++job.attempt < 3) {
         const timer=setTimeout(()=>{
           s.timers.delete(timer);
           if (s!==STATE.session) return;
+          job.rows=job.rows.filter(row=>row.text===job.text);
+          if (!job.rows.length) { s.jobs.delete(job.text); return; }
           job.pending=false;
           s.urgent.add(job);
           pump();
@@ -187,7 +231,7 @@
       s.jobs.delete(job.text);
       for (const row of job.rows) { row.error=true; s.failed++; }
 
-      if (job.rows.includes(s.active)) {
+      if (job.rows.includes(s.active) && !s.active.painted) {
         swapText(STATE.srcEl,s.active.text);
         swapText(STATE.dstEl,'');
         STATE.overlay.classList.remove('imt-yt-empty');
@@ -210,7 +254,10 @@
       const from=urgent?s.urgent:s.ahead;
       const first=from.values().next().value;
       const sendAlone=first.attempt>0 || (!s.active && !s.cache.size && !s.running);
-      const count=sendAlone?1:6;
+      // Single-text services process 2–3 parallel requests. Avoid delaying a
+      // ready cue behind a second or third round of unrelated prefetches.
+      const width={bing:3,google:2}[settings().provider] || 6;
+      const count=sendAlone?1:width;
       const batch=[];
       for (const job of from) {
         batch.push(job); from.delete(job);
@@ -266,8 +313,95 @@
   function addRow(text,key,time) {
     const s=STATE.session;
     s.observed++;
-    const row={key,text,time,at:performance.now(),translation:'',error:false,shown:false};
+    const row={id:++rowId,key,text,time,at:performance.now(),painted:'',translated:false,error:false,shown:false};
     return row;
+  }
+
+  function cancelUpdate(row) {
+    if (!row?.timer) return;
+    clearTimeout(row.timer);
+    STATE.session.timers.delete(row.timer);
+    row.timer=0;
+  }
+
+  function remember(s,row) {
+    // The session cache will receive late results. Looking back never sends a
+    // new translation request, and only the most recent incomplete lines remain.
+    s.review.push(row);
+    if (s.review.length>12) s.review.shift();
+  }
+
+  function canJump(row) {
+    const v=STATE.video;
+    if (!row || !v?.seekable || videoKey()!==STATE.url || STATE.wasAd) return false;
+    for (let i=0;i<v.seekable.length;i++) {
+      if (v.seekable.start(i)<=row.time && row.time<v.seekable.end(i)) return true;
+    }
+    return false;
+  }
+
+  function reviewRows(s) {
+    return s.review.slice().sort((a,b)=>b.time-a.time || b.id-a.id).map(row=>{
+      const full=s.cache.get(row.text)?.text;
+      return {id:row.id,time:row.time,seekable:canJump(row),source:row.text,
+        translation:full || row.preview || '',partial:!full && !!row.preview,
+        pending:!full && s.jobs.has(row.text),failed:!full && row.error};
+    });
+  }
+
+  function endRow(s) {
+    const row=s.active;
+    if (!row) return;
+    const trailing=!!row.timer;
+    cancelUpdate(row);
+    if (!row.shown) {
+      remember(s,row);
+      // An unpunctuated final word can disappear before the debounce fires.
+      // Finish that one pending translation behind playback. A seek, CC-off or
+      // navigation resets the session directly and discards the pending revision.
+      if (trailing && s.ahead.size<12) {
+        enqueue(row.text,row,true);
+        queueMicrotask(()=>{ if (STATE.on && s===STATE.session) pump(); });
+      }
+      if (row.painted) s.partial++;
+      else s.missed++;
+    }
+    s.active=null;
+  }
+
+  function submit(s,row) {
+    cancelUpdate(row);
+    if (s!==STATE.session || s.active!==row) return;
+    row.sent=performance.now();
+    enqueue(row.text,row);
+    pump();
+  }
+
+  function grow(s,row,text,key,end) {
+    cancelUpdate(row);
+    // Replace queued revisions rather than spending translation slots on every word.
+    const old=s.jobs.get(row.text);
+    if (old && !old.pending) {
+      old.rows=old.rows.filter(r=>r!==row);
+      if (!old.rows.length) { s.urgent.delete(old); s.jobs.delete(old.text); }
+    }
+    if (row.shown) s.shown--;
+    if (row.translated) s.translated--;
+    if (row.error) s.failed--;
+    Object.assign(row,{text,key,end,growing:true,shown:false,translated:false,error:false,at:performance.now()});
+    swapText(STATE.srcEl,text);
+    STATE.overlay.classList.remove('imt-yt-empty');
+    STATE.overlay.classList.toggle('imt-yt-partial',!!row.painted);
+    // Coalesce rapid revisions, flush at a pause or sentence end, and cap the
+    // wait during continuous speech. The first word is always submitted immediately.
+    const elapsed=performance.now()-row.sent;
+    const wait=Math.min(440-elapsed,Math.max(185,390-elapsed));
+    if (end!=null || s.cache.has(text) || s.jobs.has(text) || /[.?!。？！…]["”’)]?$/u.test(text) || wait<=0) {
+      submit(s,row);
+    } else {
+      row.timer=setTimeout(()=>submit(s,row),wait);
+      s.timers.add(row.timer);
+    }
   }
 
   function recoverSkipped(cues,index,time) {
@@ -276,110 +410,183 @@
     // A background tab or a very short cue can cross multiple boundaries in one turn.
     // Only recover the interval actually traversed; seeking starts a new session.
     const cursor=s.cursor;
-    const begin=cursor?.cues===cues ? cursor.next : (time<=3 ? 0 : index);
+    let begin=cursor?.cues===cues ? cursor.next : (time<=3 && !s.seeked ? 0 : index);
+    // After a long suspension, count the gap without spending quota translating old dialogue.
+    // A short scheduling hiccup can still be recovered within a single batch.
+    if (index - begin > 7) {
+      const skipped = index - begin - 1;
+      s.missed += skipped;
+      s.observed += skipped;
+      for (const job of s.ahead) s.jobs.delete(job.text);
+      s.ahead.clear();
+      begin=index-1;
+    }
     for (let i=begin;i<index;i++) {
       const cue=cues[i], text=cueText(cue);
       if (!text || !(cue.endTime<=time) || s.active?.key===cue.startTime+'|'+text) continue;
       s.missed++;
       const row=addRow(text,cue.startTime+'|'+text,cue.startTime);
+      remember(s,row);
       enqueue(text,row);
     }
     s.cursor={cues,next:index};
-    pump();
   }
 
   function read() {
     if (!STATE.on || !STATE.overlay) return;
     if (STATE.player.classList.contains('ad-showing')) {
-      if (!STATE.wasAd) reset();
+      if (!STATE.wasAd) reset(true);
       STATE.wasAd=true;
       return;
     }
     STATE.wasAd=false;
+    const button=STATE.ccButton;
+    if (button && !STATE.ccTried && ytCfg().autoEnableCC) {
+      const pressed=button.getAttribute('aria-pressed');
+      if (pressed==='true') STATE.ccTried=true;
+      // YouTube sometimes inserts an unavailable control before the CC track loads.
+      if (pressed==='false' && !button.disabled && button.getAttribute('aria-disabled')!=='true' &&
+          !button.hidden && button.style.display!=='none') {
+        STATE.ccTried=true;
+        button.click();
+      }
+    }
     if (STATE.ccButton?.getAttribute('aria-pressed')==='false') {
+      if (STATE.session.active || STATE.session.jobs.size || STATE.session.review.length) reset(true);
       clearTimeout(STATE.clockTimer);
-      if (STATE.session.active && !STATE.session.active.shown) STATE.session.missed++;
-      STATE.session.active=null;
+      STATE.timeline=null;
       STATE.resourceConfirmed=false;
       STATE.overlay.classList.remove('imt-yt-show');
 
       return;
     }
     const video=STATE.video, time=video?.currentTime||0;
-    const track=selectedTrack();
+    if (video?.ended) {
+      endRow(STATE.session);
+      STATE.overlay.classList.remove('imt-yt-show');
+      swapText(STATE.srcEl,'');
+      swapText(STATE.dstEl,'');
+      clearTimeout(STATE.clockTimer);
+      return;
+    }
+    if (video?.seeking) return;
+    let track=selectedTrack();
+    // The same video element can outlive a watch-page navigation.
+    if (STATE.staleTrackCue && track?.cues?.[0]===STATE.staleTrackCue) track=null;
+    else STATE.staleTrackCue=null;
     setTrack(track);
-    const active=Array.from(track?.activeCues || []);
-    const dom=readCaption();
-    // Some players keep a previous activeCues object during a DOM caption change.
-    let text=dom || active.map(cueText).filter(Boolean).join(' ');
-    let key=text;
-    if (active.length && (!dom || dom===active.map(cueText).join(' '))) key=active.map(c=>c.startTime).join('/')+'|'+text;
+    const active=Array.from(track?.activeCues || []).filter(cue =>
+      !(cue.startTime > time || cue.endTime <= time));
+    const raw=readCaption();
+    const changedDom=raw!==STATE.lastDom;
+    STATE.lastDom=raw;
+    if (raw!==STATE.staleDom) STATE.staleDom='';
+    const dom=STATE.staleDom?'':raw;
+    const activeText=active.map(cueText).filter(Boolean).join(' ');
+    let text=dom || activeText;
+    let key=text, end, start;
+    if (active.length && (!dom || dom===activeText)) {
+      key=active.map(c=>c.startTime).join('/')+'|'+text;
+      end=Math.min(...active.map(c=>c.endTime));
+      if (active.length===1) start=active[0].startTime;
+    }
     let hints=null, hintIndex=0;
     let cues=track?.cues;
     let index=cues?firstAfter(cues,time):0;
-    if (cues?.length && !dom && !active.length) {
+    STATE.timeline=cues?.length?'native':'dom';
+    if (cues?.length) {
       const item=cues[index-1];
-      if (item && time<item.endTime) {text=cueText(item);key=item.startTime+'|'+text;}
-    }
-    if (cues?.length) clock(cues[index-1],cues[index],time);
-    if (!cues?.length && STATE.resourceCues.length) {
+      if (item && time<item.endTime && (matchesCue(dom,cues,index-1,true) ||
+          (active.length<=1 && (!dom || (!changedDom && STATE.session.active?.end<=time && STATE.session.active.text===dom))))) {
+        text=cueText(item);
+        key=item.startTime+'|'+text;
+        start=item.startTime;end=item.endTime;
+      }
+      clock(item,cues[index],time);
+    } else if (STATE.resourceCues.length) {
       const resource=STATE.resourceCues;
       const next=firstAfter(resource,time);
       const current=resource[next-1];
-      if (current && time<current.endTime && dom && (dom===current.text || (dom.length>=4 && current.text.startsWith(dom)))) {
+      if (current && time<current.endTime && matchesCue(dom,resource,next-1,STATE.resourceConfirmed)) {
         STATE.resourceConfirmed=true;
-        text=current.text;
-        key=current.startTime+'|'+text;
-      }
-      if (!STATE.resourceConfirmed) {
-        hints=resource;hintIndex=Math.max(0,next-1);
+      } else if (changedDom && dom && STATE.resourceConfirmed) {
+        // The player's text and the media clock can cross a boundary a frame apart.
+        // An unrelated line must still take over immediately on a language switch.
+        const justBehind=current && time-current.startTime<0.32 && matchesCue(dom,resource,next-2,true);
+        const justAhead=resource[next] && resource[next].startTime-time<0.32 && matchesCue(dom,resource,next,true);
+        if (!justBehind && !justAhead) {
+          STATE.resourceConfirmed=false;
+          clearTimeout(STATE.clockTimer);
+        }
       }
       if (STATE.resourceConfirmed) {
+        STATE.timeline='timedtext';
         cues=resource;index=next;
         if (current && time<current.endTime) {
           text=current.text;
           key=current.startTime+'|'+text;
+          start=current.startTime;end=current.endTime;
         } else {text='';key='';}
         clock(current,resource[next],time);
+      } else {
+        hints=resource;hintIndex=Math.max(0,next-1);
       }
     }
     const s=STATE.session;
     recoverSkipped(cues,index,time);
     if (!text) {
-      if (s.active) {
-        if (!s.active.shown) s.missed++;
-        s.active=null;
-        clearTimeout(STATE.hideTimer);
-        STATE.hideTimer=setTimeout(()=>{if (!s.active && s===STATE.session) STATE.overlay?.classList.remove('imt-yt-show');},240);
-  
+      if (s.active && !STATE.hideTimer) {
+        // A rolling caption window is often cleared and rebuilt in separate frames.
+        // Preserve one live row only through that short gap.
+        const delay=s.active.end==null?145:0;
+        STATE.hideTimer=setTimeout(()=>{
+          STATE.hideTimer=0;
+          if (s!==STATE.session) return;
+          endRow(s);
+          STATE.overlay?.classList.remove('imt-yt-show','imt-yt-partial');
+          swapText(STATE.srcEl,'');
+          swapText(STATE.dstEl,'');
+        },delay);
       }
-      prefetch(cues || hints,cues ? index : hintIndex,time);
+      prefetch(cues?.length?cues:hints,cues?.length?index:hintIndex,time);
       return;
     }
     clearTimeout(STATE.hideTimer);
-    if (s.active?.text===text && s.active.key===text) s.active.key=key;
-    if (key!==s.active?.key) {
-      if (s.active && !s.active.shown) s.missed++;
-      const row=addRow(text,key,time);
-      const item=cues?.[index-1];
-      if (item && cueText(item)===text) row.end=item.endTime;
-      s.active=row;
-      if (!s.cache.has(text)) {
-        swapText(STATE.srcEl,text);
-        STATE.dstEl.textContent='';
-        STATE.overlay.classList.remove('imt-yt-empty');
-
-      }
-      STATE.overlay.classList.add('imt-yt-show');
-      enqueue(text,row);
-      pump();
+    STATE.hideTimer=0;
+    const old=s.active;
+    if (old?.text===text && (old.key===key || old.key===text || key===text)) {
+      old.start=start;
+      old.key=key;
+      old.end=end;
     }
-    prefetch(cues || hints,cues ? index : hintIndex,time);
+    if (key!==old?.key) {
+      if (old && (old.key===old.text || (start!=null && start===old.start)) && extendsLine(old.text,text)) {
+        old.start=start;
+        grow(s,old,text,key,end);
+      } else {
+        endRow(s);
+        const row=addRow(text,key,time);
+        if (Number.isFinite(start)) row.time=start;
+        row.start=start;
+        row.end=end;
+        s.active=row;
+        if (!s.cache.has(text)) {
+          swapText(STATE.srcEl,text);
+          swapText(STATE.dstEl,'');
+          STATE.overlay.classList.remove('imt-yt-empty','imt-yt-partial');
+        }
+        STATE.overlay.classList.add('imt-yt-show');
+        submit(s,row);
+      }
+    }
+    prefetch(cues?.length?cues:hints,cues?.length?index:hintIndex,time);
   }
 
   function onSeek() {
-    reset();
-    STATE.resourceConfirmed=false;
+    // Discard pending deliveries but reuse translations already completed for this video.
+    STATE.staleDom=STATE.lastDom;
+    reset(true);
+    STATE.session.seeked=true;
   }
   function onPlay() { read(); }
   function onPause() { clearTimeout(STATE.clockTimer); }
@@ -389,6 +596,7 @@
     video?.[method]('seeked',read);
     video?.[method]('ratechange',read);
     video?.[method]('loadedmetadata',read);
+    video?.[method]('ended',read);
     video?.[method]('play',onPlay);
     video?.[method]('pause',onPause);
     video?.textTracks?.[method]?.('change',read);
@@ -396,16 +604,26 @@
   }
 
   const containerSelector='.ytp-caption-window-container, .caption-window-container';
+  function findPlayer() {
+    if (location.pathname.startsWith('/shorts/')) {
+      const active = document.querySelector('ytd-reel-video-renderer[is-active]');
+      return active?.querySelector('#shorts-player, #movie_player') ||
+        document.querySelector('#shorts-player') || document.querySelector('#movie_player');
+    }
+    return document.querySelector('#movie_player');
+  }
   function videoKey() {
     const url=new URL(location.href);
     return url.pathname+'|'+(url.searchParams.get('v')||'');
   }
   function bind() {
     if (!g.document || !STATE.want) return;
-    const player=document.querySelector('#movie_player');
+    const player=findPlayer();
     if (!player) {
       if (STATE.player) {
         mediaEvents(STATE.video,false); setTrack(null); reset();
+        STATE.player.classList.remove('imt-yt-hide-native');
+        STATE.overlay?.remove();
         STATE.captionObserver?.disconnect();
         STATE.classObserver?.disconnect();
         STATE.resizeObserver?.disconnect();
@@ -417,15 +635,20 @@
     const playerChanged=player!==STATE.player || !STATE.overlay?.isConnected;
     if (playerChanged) {
       STATE.player?.classList.remove('imt-yt-hide-native');
+      STATE.overlay?.remove();
       STATE.resizeObserver?.disconnect();
-      ensureOverlay();
+      ensureOverlay(player);
       STATE.resizeObserver?.observe(player);
+      if (STATE.on) reset(true);
       STATE.ccTried=false;
     }
     const video=player.querySelector('video');
     const key=videoKey();
     const newRoute=STATE.url!==key;
     if (video!==STATE.video || newRoute) {
+      STATE.staleDom=STATE.captionNode && player.contains(STATE.captionNode) ? STATE.lastDom : '';
+      STATE.staleTrackCue=newRoute && video===STATE.video ? STATE.track?.cues?.[0] : null;
+      STATE.ccTried=false;
       mediaEvents(STATE.video,false); setTrack(null); reset();
       STATE.video=video; STATE.url=key; STATE.resourceConfirmed=false;
       if (newRoute) resources();
@@ -436,30 +659,31 @@
       STATE.captionObserver?.disconnect();
       STATE.captionNode=node;
       if (node) {
-        STATE.captionObserver=new MutationObserver(read);
+        STATE.captionObserver=new MutationObserver(()=>{
+          // A repeated phrase may genuinely be the first caption after the seek.
+          STATE.staleDom='';
+          read();
+        });
         STATE.captionObserver.observe(node,{childList:true,subtree:true,characterData:true});
       }
     }
     STATE.on=true;
     const button=player.querySelector('.ytp-subtitles-button');
     if (playerChanged || button!==STATE.ccButton) {
+      STATE.ccTried=false;
       STATE.ccButton=button;
       STATE.classObserver?.disconnect();
       STATE.classObserver=new MutationObserver(read);
       STATE.classObserver.observe(player,{attributes:true,attributeFilter:['class']});
-      if (button) STATE.classObserver.observe(button,{attributes:true,attributeFilter:['aria-pressed']});
-    }
-    if (ytCfg().autoEnableCC && !STATE.ccTried) {
-      if (button) {
-        STATE.ccTried=true;
-        if (button.getAttribute('aria-pressed')==='false') button.click();
-      }
+      if (button) STATE.classObserver.observe(button,{attributes:true,
+        attributeFilter:['aria-pressed','aria-disabled','disabled','hidden','style']});
     }
     read();
   }
 
-  const relevant='#movie_player, video, '+containerSelector+', .ytp-subtitles-button';
+  const relevant='#movie_player, #shorts-player, video, '+containerSelector+', .ytp-subtitles-button';
   function structure(records) {
+    if (STATE.on && !STATE.overlay?.isConnected) {bind();return;}
     for (const m of records) {
       if (STATE.captionNode?.contains(m.target) || STATE.overlay?.contains(m.target)) continue;
       if (STATE.player?.isConnected && !STATE.player.contains(m.target)) continue;
@@ -495,6 +719,8 @@
     STATE.stopResources?.(); STATE.stopResources=null;
     STATE.resourceCues=[];
     STATE.url='';
+    STATE.lastDom=STATE.staleDom='';
+    STATE.staleTrackCue=null;
     STATE.playerObserver?.disconnect();
     STATE.classObserver?.disconnect();
     STATE.captionObserver?.disconnect();
@@ -502,10 +728,21 @@
     mediaEvents(STATE.video,false); setTrack(null);
     STATE.player?.classList.remove('imt-yt-hide-native');
     STATE.overlay?.remove();
-    STATE.video=STATE.player=STATE.overlay=STATE.srcEl=STATE.dstEl=STATE.captionNode=null;
+    STATE.video=STATE.player=STATE.overlay=STATE.srcEl=STATE.dstEl=STATE.captionNode=STATE.ccButton=null;
+    STATE.wasAd=false;
   }
 
   let userToggled=false;
+  function status() {
+    if (!STATE.want) return 'off';
+    if (!STATE.on) return 'waiting-player';
+    if (STATE.wasAd) return 'ad';
+    if (STATE.ccButton?.getAttribute('aria-pressed')==='false') return 'cc-off';
+    const active=STATE.session.active;
+    if (!active) return 'waiting-caption';
+    if (active.error) return 'error';
+    return active.shown?'ready':active.painted?'growing':'translating';
+  }
   function toggle(force) {
     userToggled=true;
     if (typeof force==='boolean'?force:!STATE.want) enable();
@@ -515,17 +752,33 @@
   NS.yt={
     toggle,enable,disable,
     clearCache(){ reset();read(); },
-    getState(){
+    seekCaption(id){
+      const row=STATE.session?.review.find(r=>r.id===id);
+      if (!canJump(row)) return false;
+      try { STATE.video.currentTime=row.time; return true; }
+      catch { return false; }
+    },
+    getState(includeReview=false){
       const s=STATE.session;
       return {ytWanted:STATE.want,ytEnabled:STATE.on,ytAvailable:!!STATE.player,
-        ytDelivery:STATE.lastDelivery,ytCount:s?.observed||0,ytShown:s?.shown||0,ytMissed:s?.missed||0,
+        ytStatus:status(),ytTimeline:STATE.timeline,ytReviewCount:s?.review.length||0,
+        ...(includeReview && s ? {ytReview:reviewRows(s)} : {}),
+        ytDelivery:STATE.lastDelivery,ytCount:s?.observed||0,ytShown:s?.shown||0,ytPartial:s?.partial||0,ytMissed:s?.missed||0,
         ytTranslated:s?.translated||0,ytFailed:s?.failed||0};
     },
     refresh(){STATE.settings=NS.store.value;applyLayout();}
   };
-  NS.store.watch(next=>{
-    const changed=JSON.stringify(NS.configForRequest(settings()))!==JSON.stringify(NS.configForRequest(next));
+  NS.store.watch((next,changes={})=>{
+    const changed=settings().allowFallback!==next.allowFallback ||
+      JSON.stringify(NS.configForRequest(settings()))!==JSON.stringify(NS.configForRequest(next)) ||
+      (next.provider==='openai' && (changes.imtModelKeyGeneration || changes.openaiKeyChanged)) ||
+      (next.provider==='transmart' && changes.transmartClientKeyChanged);
+    const pause=STATE.want && g.IMT_PAUSE_TRANSLATION?.(STATE.settings,next,changes);
     STATE.settings=next;
+    if (pause) {
+      toggle(false);
+      return;
+    }
     if (STATE.on) {
       if (changed) reset();
 
@@ -533,9 +786,13 @@
     }
   });
   function navigate() {
-    const watch=location.pathname==='/watch' || location.pathname.startsWith('/shorts/');
-    if (STATE.url!==videoKey() && STATE.want) {disable();if (watch) enable();}
-    else if (watch && !userToggled && ytCfg().autoStart!==false) enable();
+    const embed=location.pathname.startsWith('/embed/');
+    const watch=location.pathname==='/watch' || location.pathname.startsWith('/shorts/') || embed;
+    if (STATE.url!==videoKey() && STATE.want) {
+      if (watch) bind();
+      else disable();
+    }
+    else if (watch && g===g.top && !userToggled && ytCfg().autoStart!==false) enable();
   }
   document.addEventListener('yt-navigate-finish',navigate);
   NS.store.load().then(s=>{STATE.settings=s;navigate();}).catch(()=>{});

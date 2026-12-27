@@ -79,7 +79,7 @@ export async function getMany(keys) {
   if (!keys.length) return new Map();
   const found = new Map();
   await tx('readonly', (store) => {
-    for (const k of keys) {
+    for (const k of new Set(keys)) {
       const req = store.get(k);
       req.onsuccess = () => {
         const row = req.result;

@@ -35,7 +35,7 @@
     {
       id: 'openai',
       label: '大模型 API',
-      tag: '需自备 Key',
+      tag: '云端或本地模型',
       needsKey: true
     },
     {
@@ -60,9 +60,9 @@
     schema: 1,
     targetLang: 'zh-CN',
     provider: 'bing',
+    allowFallback: true,
     openai: {
       baseUrl: 'https://api.deepseek.com/v1',
-      apiKey: '',
       model: 'deepseek-chat',
       temperature: 0.2
     },
@@ -71,7 +71,11 @@
     style: 'muted',
     fontScale: 1,
     translateButtons: false,
+    uiTerms: true,
+    narrowFirst: true,
     selectionTranslate: true,
+    hoverTranslate: false,
+    inputTranslate: false,
     selectionPalette: 'gold',
     mascot: true,
     excludeSelectors: '',
@@ -92,9 +96,17 @@
     const out = Array.isArray(base) ? base.slice() : Object.assign({}, base);
     if (!isPlainObject(patch)) return out;
     for (const k of Object.keys(patch)) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
       const pv = patch[k];
       if (pv === undefined) continue;
       out[k] = isPlainObject(pv) && isPlainObject(out[k]) ? deepMerge(out[k], pv) : pv;
+    }
+    if (base===DEFAULTS && patch.imtManualFirstVideo===true && typeof patch.youtube?.autoStart!=='boolean') {
+      out.youtube={...out.youtube,autoStart:false};
+    }
+    if (out.openai && Object.hasOwn(out.openai, 'apiKey')) {
+      out.openai = { ...out.openai };
+      delete out.openai.apiKey;
     }
     if (Object.hasOwn(base, 'style') && out.style !== 'gradual') out.style = 'muted';
     if (Object.hasOwn(base, 'selectionPalette') && !Object.hasOwn(PALETTES, out.selectionPalette)) out.selectionPalette = 'gold';
@@ -110,6 +122,15 @@
     const hit = LANGUAGES.find((l) => l.code === code);
     return hit ? hit.en : code;
   }
+
+  // A settings write in another tab is not a request to send the current
+  // document to a model or to move local data to another provider.
+  g.IMT_PAUSE_TRANSLATION = (previous,next,changes={}) => {
+    if (!previous || !next) return false;
+    if (previous.provider !== next.provider) return true;
+    return next.provider==='openai' && !!(changes.imtModelKeyGeneration || changes.openaiKeyChanged ||
+      previous.openai?.baseUrl!==next.openai?.baseUrl || previous.openai?.model!==next.openai?.model);
+  };
 
   g.IMT_PALETTES = PALETTES;
   g.IMT_DEFAULTS = DEFAULTS;
