@@ -7,7 +7,7 @@
   let savedTimer = 0;
 
   const PRESETS = [
-    { label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
+    { label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-flash' },
     { label: 'Kimi', baseUrl: 'https://api.moonshot.cn/v1', model: 'moonshot-v1-8k' },
     { label: '通义千问', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-plus' },
     { label: '硅基流动', baseUrl: 'https://api.siliconflow.cn/v1', model: 'Qwen/Qwen2.5-7B-Instruct' },
@@ -502,7 +502,8 @@
         if (!isCurrent()) { out.textContent = ''; return; }
         if (res && res.ok) {
           out.className = 'test-result ok';
-          out.textContent = `${res.ms} ms · ${res.sample}`;
+          out.textContent = (res.caption ? '字幕模式 · ' : '') + res.ms+' ms · '+res.sample
+            + (res.caption && res.ms>1800 ? ' · 响应偏慢，逐句字幕可能迟到' : '');
         } else {
           out.className = 'test-result err';
           out.textContent = `${res?.ms ?? Math.round(performance.now() - started)} ms · ${res?.error || '测试失败'}`;

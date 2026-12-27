@@ -68,16 +68,31 @@
 
   /* ---------------- 读取字幕 ---------------- */
 
+  function cleanCue(raw) {
+    return U.collapse(String(raw??'').replace(/[\u200B\uFEFF]/gu,''));
+  }
+
   function readCaption() {
     const container = STATE.captionNode;
     if (!container) return '';
-    const parts=[];
+    const parts=[],segments=[];
     for (const seg of container.querySelectorAll('.ytp-caption-segment')) {
       if (seg.offsetParent===null) continue;
-      const t=U.collapse(seg.textContent);
+      const t=cleanCue(seg.textContent);
       // Consecutive identical words are valid speech. Preserve punctuation and CJK joins.
-      if (t) parts.push(t);
+      if (t) {parts.push(t);segments.push(seg);}
     }
+    // YouTube can render a second copy surrounded by zero-width spacers.
+    // Only collapse exact mirrors with those markers, never repeated speech.
+    const half=parts.length/2;
+    if (Number.isInteger(half) && half && container.textContent.includes('\u200B') &&
+        parts.slice(0,half).every((part,i)=>part===parts[i+half]) &&
+        segments.slice(0,half).every((seg,i)=>{
+          const mirror=segments[i+half];
+          if (seg.parentElement===mirror.parentElement) return false;
+          const a=seg.getBoundingClientRect(), b=mirror.getBoundingClientRect();
+          return Math.abs(a.x-b.x)<1 && Math.abs(a.y-b.y)<1;
+        })) parts.length=half;
     return U.collapse(parts.join(' ')).replace(/\s+([,.;:!?'’。，、！？：；])/gu,'$1')
       .replace(/(?<=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]) (?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])/gu,'');
   }
@@ -120,6 +135,18 @@
       if (tail && (tail===full || extendsLine(tail,full))) return true;
     }
     return false;
+  }
+
+  function channelIssue(error='') {
+    const code=String(error).match(/\bHTTP (\d{3})\b/)?.[1];
+    if (code) return 'HTTP '+code+' · '+({
+      400:'检查模型和请求参数',401:'检查密钥',402:'检查账户余额',403:'服务拒绝访问',
+      404:'检查接口地址和模型名',429:'请求过于频繁或额度不足'
+    }[code]||'服务暂时不可用');
+    if (/API Key/.test(error)) return '当前接口未配置密钥';
+    if (/超时/.test(error)) return '翻译请求超时';
+    if (/JSON|译文|完整/.test(error)) return '模型返回的字幕格式不完整';
+    return '翻译请求失败，请测试当前通道';
   }
 
   let rowId=0;
@@ -176,6 +203,7 @@
       if (row) finishRow(row,text,hit,true);
       return;
     }
+    if (s.blocked) { if (row) row.error=true; return; }
     if (!row && s.speculativeFailures.has(text)) return;
     let job=s.jobs.get(text);
     if (!job) {
@@ -200,6 +228,16 @@
     } catch { /* Handle transport failure using the same bounded retry as a provider failure. */ }
     if (s!==STATE.session || !STATE.on) return;
     s.running--;
+    if (!response?.ok) {
+      s.issue=channelIssue(response?.error);
+      if (settings().provider==='openai' && /\bHTTP (400|401|402|403|404)\b|API Key/.test(response?.error||'')) {
+        s.blocked=true;
+        for (const job of s.jobs.values()) for (const row of job.rows) row.error=true;
+        s.urgent.clear();s.ahead.clear();s.jobs.clear();
+        for (const id of s.timers) clearTimeout(id);
+        s.timers.clear();
+      }
+    } else if (!s.blocked) s.issue='';
     if (speculative) s.speculating=false;
     batch.forEach((job,index)=>{
       const text=response?.ok && response.results?.[index]?.trim();
@@ -215,7 +253,7 @@
       const expired=speculative && !job.rows.includes(s.active);
       job.rows=job.rows.filter(row=>row.text===job.text);
       if (!job.rows.length) { s.jobs.delete(job.text); return; }
-      if (!expired && ++job.attempt < 3) {
+      if (!s.blocked && !expired && ++job.attempt < 3) {
         const timer=setTimeout(()=>{
           s.timers.delete(timer);
           if (s!==STATE.session) return;
@@ -256,7 +294,7 @@
       const sendAlone=first.attempt>0 || (!s.active && !s.cache.size && !s.running);
       // Single-text services process 2–3 parallel requests. Avoid delaying a
       // ready cue behind a second or third round of unrelated prefetches.
-      const width={bing:3,google:2}[settings().provider] || 6;
+      const width={bing:3,google:2,openai:!urgent && s.cache.size?8:3}[settings().provider] || 6;
       const count=sendAlone?1:width;
       const batch=[];
       for (const job of from) {
@@ -268,7 +306,7 @@
   }
 
   function cueText(cue) {
-    return U.collapse(cue?.getCueAsHTML ? cue.getCueAsHTML().textContent : cue?.text);
+    return cleanCue(cue?.getCueAsHTML ? cue.getCueAsHTML().textContent : cue?.text);
   }
 
   function selectedTrack() {
@@ -294,7 +332,9 @@
 
   function prefetch(cues,index,time) {
     if (!cues) return;
-    const horizon=time+12*Math.max(1,STATE.video?.playbackRate||1);
+    // Increase lead only on a confirmed, running timeline.
+    const lead=settings().provider==='openai' && STATE.timeline!=='dom' && !STATE.video?.paused ? 20 : 12;
+    const horizon=time+lead*Math.max(1,STATE.video?.playbackRate||1);
     for (let i=index;i<Math.min(cues.length,index+32) && cues[i].startTime<=horizon;i++) {
       const text=cueText(cues[i]);
       if (text) enqueue(text,null);
@@ -523,7 +563,7 @@
         STATE.timeline='timedtext';
         cues=resource;index=next;
         if (current && time<current.endTime) {
-          text=current.text;
+          text=cueText(current);
           key=current.startTime+'|'+text;
           start=current.startTime;end=current.endTime;
         } else {text='';key='';}
@@ -761,7 +801,7 @@
     getState(includeReview=false){
       const s=STATE.session;
       return {ytWanted:STATE.want,ytEnabled:STATE.on,ytAvailable:!!STATE.player,
-        ytStatus:status(),ytTimeline:STATE.timeline,ytReviewCount:s?.review.length||0,
+        ytIssue:s?.issue||'',ytBlocked:!!s?.blocked,ytStatus:status(),ytTimeline:STATE.timeline,ytReviewCount:s?.review.length||0,
         ...(includeReview && s ? {ytReview:reviewRows(s)} : {}),
         ytDelivery:STATE.lastDelivery,ytCount:s?.observed||0,ytShown:s?.shown||0,ytPartial:s?.partial||0,ytMissed:s?.missed||0,
         ytTranslated:s?.translated||0,ytFailed:s?.failed||0};

@@ -14,7 +14,7 @@ const version=JSON.parse(manifest).version;
 const tr=t=>'译 '+t;
 const settle=()=>new Promise(r=>setImmediate(r));
 
-async function fixture({rate=1, latency=120, native, autoEnableCC=false, fail=()=>false}={}) {
+async function fixture({rate=1, latency=120, native, autoEnableCC=false, provider='bing',error='', fail=()=>false}={}) {
   const html='<div id="movie_player"><video></video><button class="ytp-subtitles-button" aria-pressed="true"></button>'+
     '<div class="ytp-caption-window-container"></div></div>';
   const {window:w}=new JSDOM(html,{url:'https://www.youtube.com/watch?v=fixture',runScripts:'outside-only'});
@@ -44,14 +44,15 @@ async function fixture({rate=1, latency=120, native, autoEnableCC=false, fail=()
   w.PerformanceObserver=class {constructor(fn){listener=fn;}observe(){}disconnect(){}};
   w.fetch=async()=>({ok:true,text:async()=>body});
   w.eval(defaults);
-  const settings=w.IMT_MERGE(w.IMT_DEFAULTS,{youtube:{autoStart:false,autoEnableCC}});
+  const settings=w.IMT_MERGE(w.IMT_DEFAULTS,{provider,youtube:{autoStart:false,autoEnableCC}});
   const ns=w.__IMT__={
     util:{isYouTube:()=>true,collapse:t=>String(t??'').replace(/\s+/g,' ').trim()},
-    store:{value:settings,load:async()=>settings,watch(){}},configForRequest:()=>({provider:'bing'}),
+    store:{value:settings,load:async()=>settings,watch(){}},configForRequest:()=>({provider}),
     async bg({texts}){
       requests.push(...texts);peak=Math.max(peak,++pending);
       await new Promise(r=>w.setTimeout(r,typeof latency==='function'?latency(texts[0]):latency));
       pending--;
+      if(error)return {ok:false,error};
       return {ok:true,results:texts.map(t=>fail(t)?'':tr(t))};
     }
   };
@@ -287,3 +288,25 @@ console.log('PASS last 12 late replies, no review traffic, stale jump rejected')
   } finally {f.close();}
 }
 console.log('PASS trailing word restored in review behind live captions, CC-off cleanup');
+
+if(!baseline){
+  const f=await fixture({provider:'openai'});
+  try{
+    const line='Stop, Jimmyyy!';
+    await f.set(['\u200b',line,'\u200b'],['\u200b',line,'\u200b']);
+    await f.advance(500);
+    assert.equal(f.src(),line);
+    assert.deepEqual(f.requests,[line]);
+    await f.set(['\u200b','Go','Go','\u200b']);await f.advance(350);
+    assert.equal(f.src(),'Go Go');
+  }finally{f.close();}
+  const blocked=await fixture({provider:'openai',error:'HTTP 402 private-text'});
+  try{
+    await blocked.set('One.');await blocked.advance(1800);
+    await blocked.set('Two.');await blocked.advance(1800);
+    assert.equal(blocked.requests.length,1);
+    assert.equal(blocked.state().ytBlocked,true);
+    assert.equal(blocked.state().ytIssue,'HTTP 402 · 检查账户余额');
+  }finally{blocked.close();}
+  console.log('PASS mirrored caption cleanup, real repeats, stopped billing errors');
+}

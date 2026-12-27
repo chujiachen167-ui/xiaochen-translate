@@ -1,6 +1,6 @@
 /* 后台：翻译调度、批量合并、缓存、通道降级。 */
 
-import { PROVIDERS, FALLBACKS, modelEndpoint } from './providers.js';
+import { PROVIDERS, FALLBACKS, modelEndpoint, modelOptions } from './providers.js';
 import * as cacheStore from './cache.js';
 import {readingSession,installReadingCleanup} from './reading-session.js';
 
@@ -338,7 +338,8 @@ async function translateBatch({ texts, target, config, purpose, manualRetry }, c
   const provider = PROVIDERS[cfg.provider];
   let model = '';
   if (cfg.provider === 'openai') {
-    const scope = JSON.stringify([cfg.openai.baseUrl, cfg.openai.model, cfg.openai.temperature]);
+    const opts=modelOptions(cfg.openai.baseUrl,cfg.openai.model,purpose==='caption');
+    const scope = JSON.stringify([cfg.openai.baseUrl, opts.model, cfg.openai.temperature, ...(opts.thinking?[opts.thinking.type]:[])]);
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(scope));
     model = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, '0')).join('');
   }
@@ -547,7 +548,7 @@ async function attempt(provider, texts, target, cfg, timeout = providerTimeout(p
   const timer = setTimeout(() => controller.abort(), timeout);
   const failureKey = provider.id === 'openai' ? cfg.openai.baseUrl : provider.id;
   try {
-    let out = await provider.translate(texts, target, cfg.openai, controller.signal, cfg.image);
+    let out = await provider.translate(texts, target, cfg.openai, controller.signal, cfg.image, liveCaption);
     // Only an exactly aligned response can be partially salvaged. Never
     // shift the next balloon into a missing slot or cache a blank string.
     if (!Array.isArray(out) || out.length !== texts.length) {
@@ -577,8 +578,10 @@ async function testProvider(config) {
   const provider = PROVIDERS[cfg.provider];
   const started = Date.now();
   try {
-    const out = await attempt(provider, ['The quick brown fox jumps over the lazy dog.'], cfg.targetLang, cfg);
-    return { ok: true, sample: out.texts[0], provider: out.provider, ms: Date.now() - started };
+    const caption = cfg.provider==='openai' &&
+      modelOptions(cfg.openai.baseUrl,cfg.openai.model,true).thinking?.type==='disabled';
+    const out = await attempt(provider, ['The quick brown fox jumps over the lazy dog.'], cfg.targetLang, cfg, providerTimeout(provider.id),caption);
+    return { ok: true, sample: out.texts[0], caption, provider: out.provider, ms: Date.now() - started };
   } catch (err) {
     return { ok: false, error: String((err && err.message) || err), ms: Date.now() - started };
   }
@@ -598,7 +601,7 @@ async function captionBenchmark(config) {
     const timeout=setTimeout(()=>controller.abort(),providerTimeout(cfg.provider));
     const start=performance.now();
     try {
-      const [text]=await PROVIDERS[cfg.provider].translate([source],'zh-CN',cfg.openai,controller.signal);
+      const [text]=await PROVIDERS[cfg.provider].translate([source],'zh-CN',cfg.openai,controller.signal,false,true);
       const ms=Math.round(performance.now()-start);
       if (!text?.trim() || text.trim()===source) throw new Error('未返回译文');
       if (i===0) firstMs=ms;

@@ -63,7 +63,7 @@
     allowFallback: true,
     openai: {
       baseUrl: 'https://api.deepseek.com/v1',
-      model: 'deepseek-chat',
+      model: 'deepseek-flash',
       temperature: 0.2
     },
     autoSites: [],

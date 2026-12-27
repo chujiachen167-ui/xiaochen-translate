@@ -6,7 +6,7 @@
   "license": "SEE LICENSE IN LICENSE",
   "description": "超好用的翻译插件·小辰制作 —— 网页与字幕双语阅读、文件翻译",
   "scripts": {
-    "check": "node test/engine-routing.mjs && node test/cache-accounting.mjs && node test/scheduler.mjs && node test/reading-viewport.mjs && node test/page-live.mjs && node test/repeat-toggle.mjs && node test/selection.mjs && node test/caption-navigation.mjs && node test/caption-rolling.mjs && node test/caption-and-controls.mjs && node test/cue-coverage.mjs && node test/settings-and-popup.mjs && node test/quick.mjs && node test/reader-document.mjs && node test/reader-epub.mjs && node test/reader-subtitles.mjs && node test/reader-player.mjs",
+    "check": "node test/engine-routing.mjs && node test/deepseek-captions.mjs && node test/cache-accounting.mjs && node test/scheduler.mjs && node test/reading-viewport.mjs && node test/page-live.mjs && node test/repeat-toggle.mjs && node test/selection.mjs && node test/caption-navigation.mjs && node test/caption-rolling.mjs && node test/caption-and-controls.mjs && node test/cue-coverage.mjs && node test/settings-and-popup.mjs && node test/quick.mjs && node test/reader-document.mjs && node test/reader-epub.mjs && node test/reader-subtitles.mjs && node test/reader-player.mjs",
     "check:comics": "node test/reading-session.mjs && node test/comic-retry-state.mjs && node test/comic-browser.mjs && node test/comic-turns.mjs && node test/comic-small.mjs && node test/comic-retry.mjs",
     "check:routing": "node test/provider-visibility.mjs",
     "check:embeds": "node test/caption-embedded.mjs",

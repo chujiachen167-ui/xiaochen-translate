@@ -341,8 +341,9 @@
     const coverage = snapshot.ytCount ? '按时上屏 ' + snapshot.ytShown + '/' + snapshot.ytCount +
       ' 句' + (snapshot.ytPartial ? ' · 仅部分 ' + snapshot.ytPartial + ' 句' : '') + ' · 错过 ' + snapshot.ytMissed + ' 句' : '';
     const latest = info ? (info.cached ? '缓存' : providerLabel(info.provider)) + ' · 最近上屏 ' + info.delayMs + ' 毫秒' : '';
-    $('ytDelivery').textContent = [coverage,latest].filter(Boolean).join('\n');
-    $('ytDelivery').hidden = !coverage && !latest;
+    const issue=snapshot.ytIssue ? snapshot.ytIssue+(snapshot.ytBlocked?'，修正后重新开启双语字幕':'') : '';
+    $('ytDelivery').textContent = [issue,coverage,latest].filter(Boolean).join('\n');
+    $('ytDelivery').hidden = !issue && !coverage && !latest;
   }
 
   let reviewSignature='';
