@@ -18,7 +18,7 @@
 
 打开带有 CC 或自动字幕的 YouTube 视频，点「开启双语字幕」或按 `Alt+Shift+V`，画面里就会同时显示原文和译文。
 
-[▶ 播放 Edge 双语字幕实录（16 秒，MP4）](https://raw.githubusercontent.com/chujiachen167-ui/xiaochen-translate/main/screenshots/youtube-captions.mp4)
+[▶ 播放 Edge 双语字幕实录（16 秒）](https://cdn.jsdelivr.net/gh/chujiachen167-ui/xiaochen-translate@fed2f6cc823ef47aa541062d21fd8439e5d58c9d/screenshots/youtube-captions.mp4) · [下载演示视频（MP4，8.8 MB）](https://raw.githubusercontent.com/chujiachen167-ui/xiaochen-translate/main/screenshots/youtube-captions.mp4)
 
 嵌在其他网站里的 YouTube 视频，先播放再开启双语字幕。碰到译文来晚了，打开「回看漏句」可以补看迟到的译文。视频本身要有字幕，插件暂不支持语音转写。
 
